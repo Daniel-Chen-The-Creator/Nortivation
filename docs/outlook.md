@@ -7,6 +7,8 @@ Connect → MSAL desktop public client → OS-protected account cache or memory
                                     ↓ silent Mail.Read for that account
 Inbox delta metadata → exact source + time rules → GET matching message
                                                              ↓
+OneDrive folder → local .eml → optional exact sources → review-only text
+                                                             ↓
 Paste a course email (always unverified) → clean text → local extraction
                                                              ↓
                                       occurrence and assignment matching
@@ -17,6 +19,39 @@ Paste a course email (always unverified) → clean text → local extraction
 ```
 
 Canvas and calendar feeds keep their own connection, snapshot and schedule. Nortivation never writes to Outlook. The UI can open a validated original link only after a local detail request. The normal planner snapshot excludes email evidence, Graph addresses, cursors and authentication material. Only adopted tasks enter the task collection. The application never infers a cancellation from an absent message.
+
+## OneDrive folder sync
+
+The desktop app can watch a folder without a Python installation, a helper script, an application ID or a Graph grant to Nortivation. Your school controls access to [Power Automate](https://make.powerautomate.com/), the [Office 365 Outlook connector](https://learn.microsoft.com/en-us/connectors/office365/) and [OneDrive for Business](https://learn.microsoft.com/en-us/connectors/onedriveforbusiness/). Use this route only for permitted messages on an approved computer.
+
+### Save selected new mail automatically
+
+1. Create a private **Nortivation-Inbox** folder in your school OneDrive. Sync it to this computer. In Finder or File Explorer, mark it **Always keep on this device**. Keep unrelated and sensitive files out of this folder.
+2. In Power Automate, sign in to the school account and create an **Automated cloud flow**. Select **Office 365 Outlook → When a new email arrives (V3)**. Set **Folder** to Inbox or the actual destination used by your mail rules. In **From**, select exact instructor addresses separated by semicolons. For an initial test, restrict it to your own address and a harmless test message.
+3. **Export email** creates a full copy, including recipients and attachments. To skip messages with attachments, add a **Condition** and continue only when **Has Attachments** is false. The trigger’s **Include Attachments** switch alone cannot strip attachments from a later export.
+4. In that branch, add **Office 365 Outlook → Export email (V2)**. Use the trigger’s **Message Id** value. *Internet Message Id* is a different field.
+5. Add **OneDrive for Business → Create file**. Choose **/Nortivation-Inbox**. In the expression editor for **File Name** use `concat(guid(), '.eml')`. For **File Content**, select the binary **Body** output from **Export email (V2)**. The trigger’s Body contains only the message text or HTML.
+6. Save and test. Look for a successful run in the flow history and an actual `.eml` file on this computer. Update the sender filter after testing. There is no external forwarding address. This flow processes new arrivals only. If permitted, download previous messages from Outlook as `.eml` and place them in the same folder.
+
+### Connect once on this computer
+
+Open **Settings → Outlook · Course mail → Choose OneDrive folder**. In the system picker select **Nortivation-Inbox**. Check the folder name and click **Start folder sync**. The picker does not read messages until you confirm. You can use any private local folder for a manual test. Try a fictional message with subject `[ABC123] Assignment 1` and body `Assignment 1 is due tomorrow at 5 pm Toronto time.`
+
+With no source rules the importer treats every eligible file as a potential course notice and looks for a single course code in the subject. If you add sources, only messages matching one exact address and compatible subject hints qualify. Add a separate opportunity source for jobs and scholarships. A sender address in a file is unverified. Check each result in **Notifications → Review** against the original before confirming. No task, class change or deadline is applied by the folder watcher.
+
+Checks start at confirmation and restart, then run about every 20 seconds while the desktop program is open and awake. New or changing files can take another check. Delivery time also depends on Power Automate and OneDrive. **Check now** requests a check on this computer only. **Pause folder** survives a restart. **Resume folder** catches up on files still present.
+
+### Troubleshoot folder imports
+
+| What you see | What to check |
+| --- | --- |
+| Waiting for files | Check the exact Outlook folder and From filter, flow run history, Create file destination and OneDrive sync. Only top-level .eml files are eligible. |
+| Unavailable files or missing folder | Check local access and offline availability. The app retries. If you moved or replaced the directory use **Manage folder → Change folder** and confirm again. |
+| Filtered out or unsupported | Check the full sender and optional section. Conflicting or ambiguous headers, protected mail, malformed exports and .msg files may be skipped. Renaming .msg to .eml cannot convert it. |
+| No suggestions | The parser looks for course changes, deadlines and supported opportunities. Check the original wording, date and course code. Paste just the notice to review a different interpretation. |
+| Too large or too many | Keep each export at or below 8 MB and the body at or below 48,000 characters. Keep up to 2,000 .eml files and 10,000 total entries. Archive older files outside this folder according to policy. |
+
+The app never writes to the folder. It saves the local directory identity, optional rules, content fingerprints, extracted fields and short evidence in the planner. Duplicate exports are skipped. Counts describe the current files, not the number of tasks. Removing an export does not retract an existing suggestion. Changing the folder or its rules replaces previous folder evidence and scans again. **Manage folder → Disconnect folder** removes folder settings, fingerprints and related evidence while keeping chosen tasks and timer history. Stop the cloud flow separately in Power Automate and manage stored exports under your school’s retention policy.
 
 ## Try a notice without an account
 
@@ -80,7 +115,7 @@ The optional morning brief appears in **Notifications** at most once per account
 | Timetable or zone changed | Verify the new term and confirm **Manage sources** again. Old class matches stay out of the calendar. |
 | Expired cursor, oversized message, repeated page or 5,000 results | A stale cursor gets one bounded rebuild. For a persistent problem, narrow the date range and choose **Rebuild Inbox from this range**. Use paste for a very long notice. |
 
-Changing the rules, range or timetable and confirming a rebuild removes old Inbox evidence and unadopted suggestions. Chosen tasks and history stay. **Privacy & access → Clear saved mail details** also removes pasted items and pauses Inbox checks. It keeps the local connection. **Disconnect** removes the sign-in, rules, private links, cursor and Inbox evidence. It preserves pasted items, adopted tasks and study history. If secure storage was locked, choose **Retry cleanup** after unlocking it. Switching accounts uses separate rules, credentials and cursors.
+Changing the Inbox rules, range or timetable and confirming a rebuild removes old Inbox evidence and unadopted suggestions. Chosen tasks and history stay. **Privacy & access → Clear saved mail details** also removes pasted and folder evidence and pauses Inbox and folder checks. It keeps the connections. Resuming a folder check processes the files there again. **Disconnect** removes the direct Inbox sign-in, rules, private links, cursor and Inbox evidence. It preserves the independent OneDrive folder, pasted items, adopted tasks and study history. If secure storage was locked, choose **Retry cleanup** after unlocking it. Switching accounts uses separate rules, credentials and cursors.
 
 To revoke Microsoft's grant, use [My Apps](https://myapps.microsoft.com/) for a school or work account, open the application's menu, choose **Manage your application** and revoke permissions. Ask the administrator about centrally managed grants. For a personal account use [Apps and services](https://account.live.com/consent/Manage). Revoking at Microsoft and disconnecting on this computer serve different purposes.
 
