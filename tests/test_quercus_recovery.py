@@ -135,6 +135,105 @@ class Recovery(unittest.TestCase):
         self.assertNotIn(self.id(), result.text)
         return result.json()
 
+    def prepare_notices(self):
+        with store.db() as s:
+            s["term"] = dict(
+                name="Winter",
+                start="2027-01-04",
+                end="2027-04-25",
+                skip=[],
+                meetings=[
+                    dict(
+                        code="ABC123",
+                        section="TUT0101",
+                        day=3,
+                        start="10:00",
+                        end="11:00",
+                        room="SS",
+                        repeat=1,
+                    )
+                ],
+            )
+            s["canvasCourses"] = [dict(id=1, code="ABC123", termName="Winter 2027")]
+
+    def test_cold_notice_worker_defers_unlock_to_the_assignment_sync(self):
+        self.prepare_notices()
+        self.vault.get_password.return_value = self.secret
+        with patch.object(
+            server.updates, "read_source", return_value=([], False)
+        ) as read:
+            server.updates.scan(force=True)
+            self.vault.get_password.assert_not_called()
+            read.assert_not_called()
+
+    def test_slot_replaced_during_unlock_cannot_issue_a_request_or_repopulate_cache(
+        self,
+    ):
+        def get_password(*args):
+            with store.db() as s:
+                s["auth"]["canvas"]["slot"] = "replacement"
+                s["schoolGeneration"] = 1
+            return self.secret
+
+        self.vault.get_password.side_effect = get_password
+        self.assertEqual(server.sync(), "discarded")
+        self.assertNotIn(self.id(), conn._session)
+        self.rows.assert_not_called()
+        self.assertEqual(self.state()["lastSync"], 123)
+
+    def test_current_expiry_during_pull_does_not_overwrite_history(self):
+        def fetch(*args):
+            with store.db() as s:
+                s["auth"]["canvas"]["expires"] = int(time.time()) - 1
+            return []
+
+        with patch.object(conn, "pull", side_effect=fetch):
+            self.assertEqual(server.sync(), "discarded")
+        state = self.state()
+        self.assertEqual(state["developer"]["status"], "Expired")
+        self.assertIn("canvas-1-2", state["tasks"])
+        self.assertEqual(state["lastSync"], 123)
+
+    def test_notice_retry_after_applies_to_same_account_assignment_requests(self):
+        self.prepare_notices()
+        conn._session[self.id()] = self.secret
+        error = httpx.HTTPStatusError(
+            "throttled",
+            request=httpx.Request("GET", conn.QUERCUS),
+            response=httpx.Response(429, headers={"Retry-After": "600"}),
+        )
+        with patch.object(server.updates, "read_source", side_effect=error) as read:
+            server.updates.scan(force=True)
+            server.updates.scan(force=True)
+            read.assert_called_once()
+        with patch.object(conn, "pull", return_value=[]) as fetch:
+            self.assertEqual(server.manual_sync()["status"], "waiting")
+            fetch.assert_not_called()
+            with patch.object(time, "time", return_value=time.time() + 650):
+                self.assertEqual(server.sync(scheduled=True), "synced")
+        self.assertEqual(fetch.call_count, 1)
+        self.assertFalse(self.state()["error"])
+
+    def test_forbidden_optional_resource_waits_for_a_manual_check(self):
+        self.prepare_notices()
+        conn._session[self.id()] = self.secret
+        denied = httpx.HTTPStatusError(
+            "restricted",
+            request=httpx.Request("GET", conn.QUERCUS),
+            response=httpx.Response(403),
+        )
+        with patch.object(server.updates, "read_source", side_effect=denied) as read:
+            server.updates.scan()
+            first = read.call_count
+            self.assertGreater(first, 0)
+            with patch.object(time, "time", return_value=time.time() + 1800):
+                server.updates.scan()
+                self.assertEqual(read.call_count, first)
+                server.updates.scan(force=True)
+                self.assertEqual(read.call_count, 2 * first)
+        self.assertFalse(self.state()["error"])
+        self.assertIn("canvas-1-2", self.state()["tasks"])
+
     def test_cold_keychain_failure_is_actionable_no_repeated_prompts_then_manual_retry(
         self,
     ):

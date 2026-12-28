@@ -318,7 +318,16 @@ def token(provider):
     with db() as s:
         old = s["auth"][provider].copy()
     if provider == "canvas" and old.get("developer"):
-        return {"access": dev_access(old)}
+        access = dev_access(old)
+        # A native unlock can outlive the connection it was requested for.
+        with db() as s:
+            if s["auth"].get(provider) != old:
+                _session.pop(old["slot"], None)
+                raise DevelopmentPaused("Session ended")
+            status = dev_status(old, int(time.time()))
+            if status != "Connected":
+                raise DevelopmentPaused(status)
+        return {"access": access}
     if old["expires"] > time.time() + 90:
         return old
     changed = exchange(
@@ -442,6 +451,14 @@ def calendar_rows(data, zone):
             submitted=False,
             url="",
         )
+
+
+def school_retry_after(s):
+    retry = max(
+        s.get("noticeRetry", 0) if "canvas" in s["auth"] else 0,
+        s.get("schoolFailure", {}).get("retryAfter", 0),
+    )
+    return retry if retry and retry > time.time() else 0
 
 
 def source_id(s):

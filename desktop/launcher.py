@@ -88,8 +88,8 @@ def serve(sock, probe):
         ):
             raise ValueError(
                 "Your previous planner used a different school or feed. "
-                "Copy your personal configuration to ~/.nortivation/.env "
-                "and reopen Nortivation. Your saved work is unchanged."
+                "Check the school or feed setting in ~/.nortivation/.env "
+                "and reopen Nortivation. Do not copy tokens. Your saved work is unchanged."
             )
     server = uvicorn.Server(
         uvicorn.Config(

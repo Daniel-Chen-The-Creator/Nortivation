@@ -172,7 +172,7 @@ def sync(force_updates=False, *, scheduled=False):
                 and failure["label"] not in ("Paused", "Session ended")
             ):
                 return "blocked"
-            if failure.get("retryAfter", 0) > time.time() or (
+            if conn.school_retry_after(s) or (
                 scheduled and failure.get("nextTry", 0) > time.time()
             ):
                 return "waiting"
@@ -363,6 +363,7 @@ def state():
             canvas="canvas" in s["auth"],
             developer=developer,
             schoolFailure=s.get("schoolFailure"),
+            schoolRetryAfter=conn.school_retry_after(s),
             launch="desktop" if getattr(sys, "frozen", False) else "source",
             courseUpdates=updates.public(s),
             software=releases.public(),
@@ -685,8 +686,7 @@ def developer_state(s):
     return dict(
         enabled=conn.DEV and conn.CANVAS == conn.QUERCUS,
         restored=bool(
-            status
-            and status != "Paused"
+            status in ("Connected", "Rechecking", "Keychain unavailable")
             and not conn.DEV
             and conn.RESTORE_SAVED
             and auth.get("remember")
@@ -731,6 +731,8 @@ def dev_connect(value, expires, remember):
     try:
         with db() as s:
             old = s["auth"].get("canvas", {}).copy()
+            if old and conn.school_retry_after(s):
+                raise HTTPException(429, "Wait for the school retry time in Settings.")
         if old and not old.get("developer"):
             raise HTTPException(409, "Disconnect Canvas OAuth before testing.")
         try:

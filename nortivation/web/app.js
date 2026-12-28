@@ -188,6 +188,10 @@ async function refresh(force = true) {
   }
   const schoolChanged =
     data.syncing !== live?.syncing ||
+    data.schoolRetryAfter !== live?.schoolRetryAfter ||
+    data.courseUpdates?.scanning !== live?.courseUpdates?.scanning ||
+    data.courseUpdates?.checked !== live?.courseUpdates?.checked ||
+    data.courseUpdates?.limited !== live?.courseUpdates?.limited ||
     data.lastSync !== live?.lastSync ||
     data.developer?.status !== live?.developer?.status ||
     data.error !== live?.error;
@@ -1494,9 +1498,11 @@ function schoolStatus() {
   const blocked = schoolBlocked(d);
   const failure = s.schoolFailure;
   const desktop = s.launch ? s.launch === "desktop" : s.software?.desktop;
-  const waiting = failure?.retryAfter > Date.now() / 1000;
+  const retryAfter = s.schoolRetryAfter || failure?.retryAfter;
+  const waiting = retryAfter > Date.now() / 1000;
   const status =
     (s.syncing && "Syncing…") ||
+    (!blocked && waiting && !failure && "Waiting to retry") ||
     (!blocked && d?.status !== "Rechecking" && failure?.label) ||
     (s.error && d?.status === "Connected" && "Sync issue") ||
     d?.status ||
@@ -1537,7 +1543,7 @@ function schoolStatus() {
  ${s.canvas ? button("disconnect", "", "Disconnect", "outline", "canvas") : s.canCanvas ? button("connect", "", "Connect Quercus / Canvas", "primary", "canvas") : ""}
  </div>
  ${action ? "<p>Developer testing only · Your own Quercus account.</p>" : !s.canvas && !s.canCanvas ? "<p>Use the private calendar feed below. Full API access needs a school-approved OAuth key.</p>" : ""}
- ${waiting ? `<p>Retry after ${local(failure.retryAfter).replace("T", " ")} · ${esc(s.zone)}</p>` : ""}
+ ${waiting ? `<p>Retry after ${local(retryAfter).replace("T", " ")} · ${esc(s.zone)}</p>` : ""}
  <details ${blocked ? "open" : ""}><summary>Running the ${desktop ? "desktop app" : "source version"} · v${esc(s.software?.current)}</summary><p>${startup} Refreshing the page cannot reload settings. Port 8765 can only serve one copy.</p></details>
  ${d?.restored ? "<p>Using your Mac’s saved test connection. New credentials require the original developer setup.</p>" : ""}
  ${markerSettings()}</section>`;

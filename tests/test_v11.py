@@ -182,6 +182,29 @@ class Occurrences(unittest.TestCase):
             409,
         )
 
+    def test_syllabus_respects_throttling_and_same_user_reconnection(self):
+        target = dict(self.ref, key=self.detail()["key"])
+        with store.db() as s:
+            s["noticeRetry"] = self.now + 600
+        with patch.object(conn, "token") as token:
+            self.assertEqual(self.post("brief/syllabus", target).status_code, 429)
+            token.assert_not_called()
+        with store.db() as s:
+            s.pop("noticeRetry")
+
+        def late(*args):
+            with store.db() as s:
+                s["schoolGeneration"] = 3
+            return [dict(id=15, syllabus_body="Discard this syllabus")]
+
+        with (
+            patch.object(conn, "token", return_value={"access": "mock"}),
+            patch.object(conn, "pages", side_effect=late),
+        ):
+            response = self.post("brief/syllabus", target)
+            self.assertEqual(response.status_code, 409)
+            self.assertNotIn("Discard this syllabus", response.text)
+
     def test_syllabus_and_pdf_are_local_until_opt_in(self):
         target = dict(self.ref, key=self.detail()["key"])
         with (

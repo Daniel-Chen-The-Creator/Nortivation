@@ -841,10 +841,12 @@ def scan(force=False, stop=None):
                 return
             courses = timetable_courses(s)
             auth = s["auth"]["canvas"]
-            if (
-                auth.get("developer")
-                and conn.dev_status(auth, int(time.time())) != "Connected"
+            if auth.get("developer") and (
+                conn.dev_status(auth, int(time.time())) != "Connected"
+                or auth["slot"] not in conn._session
             ):
+                # Only the main sync can initiate a Keychain read. It requests
+                # another notice scan once the connection has been verified.
                 return
             if s.get("schoolFailure") or time.time() < s.get("noticeRetry", 0):
                 return
@@ -869,6 +871,8 @@ def scan(force=False, stop=None):
                     old = cache.get(slot, {})
                     if old.get("offering") != course:
                         old = {}
+                    if old.get("blocked") and not force:
+                        continue
                     wait = (
                         conn.POLL if source == "Announcement" else max(900, conn.POLL)
                     )
@@ -897,11 +901,17 @@ def scan(force=False, stop=None):
                             404: "Unavailable",
                             429: "Rate limited",
                         }.get(status, "Could not refresh")
-                        entry = {**old, "clipped": old.get("clipped", False)}
-                        if status == 429:
+                        entry = {
+                            **old,
+                            "clipped": old.get("clipped", False),
+                            "blocked": status in (400, 401, 403, 404),
+                        }
+                        if status in (429, 503):
                             header = exc.response.headers.get("Retry-After", "")
                             stamp = int(time.time())
-                            retry = max(stamp + 300, retry_after(header, stamp))
+                            retry = retry_after(header, stamp)
+                            if status == 429 and retry <= stamp:
+                                retry = stamp + 300
                     entry.update(
                         attempt=int(time.time()),
                         offering=course,
