@@ -241,3 +241,82 @@ class Examples(unittest.TestCase):
             self.parse("Summer research 2027. Apply by Feb 10 at 4 pm. Prepare a CV."),
             [],
         )
+
+    def test_chinese_and_english_combined_notice_preserves_both_originals(self):
+        for message in [
+            "周四 TUT0101 改到 BA 1200，作业延期至周五 17:00",
+            "TUT0101 1月14日换到 BA 1200。作业 2 延期到1月15日 17:00。",
+            "ABC123 TUT0101 this Thursday moves to BA 1200, and Problem Set 2 is due Friday at 5 pm Toronto time.",
+            "TUT0101 on Jan 14 moves to BA 1200, Problem Set 2 is now due Jan 15 at 5 pm.",
+        ]:
+            room, work = self.parse(message)
+            self.assertEqual(room["links"], [dict(day="2027-01-14", index=0)])
+            self.assertEqual(room["proposed"], "BA 1200")
+            self.assertEqual(work["due"], epoch("2027-01-15T22:00Z"))
+            self.assertIn(room["quote"], message)
+            self.assertIn(work["quote"], message)
+            if "Problem" in message:
+                self.assertEqual(work["title"], "Problem Set 2")
+
+    def test_negated_cancellation_time_and_quote_boundary(self):
+        for message in [
+            "No tutorial changes this Thursday.",
+            "No tutorial cancellations this Thursday.",
+            "Thursday TUT0101 is no longer cancelled.",
+            "Thursday TUT0101 will not be canceled.",
+            "No tutorial has been cancelled this Thursday.",
+            "本周四 TUT0101 不取消。",
+            "周四 TUT0101 没有变化。",
+            "Today as usual.\n发件人：prof@example.org\n" + TWO,
+            "Today as usual.<div id='divRplyFwdMsg'>Earlier</div><p>" + TWO + "</p>",
+        ]:
+            self.assertFalse(self.parse(message), message)
+        self.assertFalse(self.parse("<![SOMETHING[untrusted]]>"))
+
+    def test_foreign_zones_and_unknown_abbreviations_need_review(self):
+        for label, expected in [
+            ("UTC+8", "09:00"),
+            ("GMT-03:30", "20:30"),
+            ("Europe/London", "17:00"),
+            ("Sydney time", "06:00"),
+        ]:
+            (work,) = self.parse("Problem Set 2 due Jan 15 at 5 pm " + label + ".")
+            self.assertEqual(work["due"], epoch("2027-01-15T" + expected + "Z"), label)
+            self.assertFalse(work["review"])
+        for label in ("IST", "CST", "UTC+30", "Campus B time", "XYZ"):
+            (work,) = self.parse("Homework 2 due Jan 15 at 5 pm " + label + ".")
+            self.assertTrue(work["review"], label)
+            self.assertFalse(work["due"])
+
+    def test_single_clause_and_multiple_sections_not_overconfident(self):
+        quiz, prep = self.parse("Quiz in LEC0101 Wednesday, bring a calculator.")
+        self.assertEqual(quiz["links"], prep["links"])
+        self.assertIn("calculator", prep["title"])
+        (item,) = self.parse("TUT0101 and TUT0201 are cancelled this Thursday.")
+        self.assertTrue(item["review"])
+        self.assertFalse(item["links"])
+        (wrong,) = self.parse(
+            "TUT0101 on Jan 14 is cancelled.", subject="Different course PHY123"
+        )
+        self.assertTrue(wrong["review"])
+        self.assertFalse(wrong["links"])
+
+    def test_destination_original_and_other_sections_unchanged(self):
+        for phrase in [
+            "is not going to be cancelled",
+            "won’t be canceled",
+            "isn't being moved",
+        ]:
+            self.assertFalse(self.parse("TUT0101 this Thursday " + phrase + "."))
+        (change,) = self.parse(
+            "TUT0101 this Thursday moves to BA 1200, no change to Friday.",
+            subject="Winter 2027",
+        )
+        self.assertEqual(change["links"], [dict(day="2027-01-14", index=0)])
+        (change,) = self.parse("TUT0101 on Jan 14 moved from room 101 to room 202.")
+        self.assertEqual(change["proposed"], "202")
+        self.assertTrue(change["review"])
+        (normal,) = self.parse(
+            "TUT0101 on Jan 14 is now in BA 1200.", subject="New room BA 1200"
+        )
+        self.assertFalse(normal["review"])

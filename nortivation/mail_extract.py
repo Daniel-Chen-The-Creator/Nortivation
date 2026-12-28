@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -22,7 +22,7 @@ KINDS = TASKS | {
     "Reading",
 }
 QUOTED = re.compile(
-    r"^\s*(?:>|-{2,}\s*(?:original message|forwarded message|$)|_{5,}|on .{1,220} wrote:|(?:from|sent|to|subject):\s|begin forwarded message|sent from my |(?:best regards|regards|sincerely|thanks|thank you|best|cheers)[,!]?\s*$)",
+    r"^\s*(?:>|(?:发件人|发送时间|收件人|主题)[:：]|-{2,}\s*(?:original message|forwarded message|$)|_{5,}|on .{1,220} wrote:|(?:from|sent|to|subject):\s|begin forwarded message|sent from my |(?:best regards|regards|sincerely|thanks|thank you|best|cheers)[,!]?\s*$)",
     re.I,
 )
 URL = re.compile(r"(?:https?://|www\.)[^\s<>\[\]\"']+", re.I)
@@ -47,7 +47,7 @@ RELEASE = re.compile(
     re.I,
 )
 MOVE = re.compile(
-    r"\b(?:mov(?:es?|ed|ing)|changed?|rescheduled?|postponed?|relocated?|new (?:room|location|time)|meet(?:ing)? (?:in|at)|will be (?:in|at)|instead of)\b",
+    r"\b(?:mov(?:es?|ed|ing)|changed?|rescheduled?|postponed?|relocated?|new (?:room|location|time)|meet(?:ing)? (?:in|at)|will be (?:in|at)|now (?:in|at)|instead of)\b",
     re.I,
 )
 ROOM = re.compile(
@@ -59,7 +59,7 @@ CANCEL = re.compile(
     re.I,
 )
 NEGATIVE = re.compile(
-    r"\b(?:no (?:further |room |schedule |time )?changes?|unchanged|as usual|not (?:be |been )?cancelled|not required|no (?:pre[- ]?lab|preparation|assignment|homework|quiz|exam|need)|not (?:due|moved)|do not need)\b",
+    r"\b(?:no (?:tutorial|class|lecture|lab|practical)s? (?:changes?|cancellations?|(?:(?:has|have|will) )?(?:been |be )?cancel(?:l?ed))|no longer (?:being )?cancel(?:l?ed)|(?:not|isn't|wasn't|won't) (?:going to |being |be |been ){0,3}(?:cancel(?:l?ed)|moved|postponed|rescheduled)|no (?:further |room |schedule |time )?changes?|unchanged|as usual|not required|no (?:pre[- ]?lab|preparation|assignment|homework|quiz|exam|need)|not (?:due|moved)|do not need)\b",
     re.I,
 )
 MAYBE = re.compile(
@@ -97,13 +97,98 @@ TZ_NAMES = {
     "mountain": "America/Edmonton",
     "mt": "America/Edmonton",
     "central": "America/Winnipeg",
+    "sydney": "Australia/Sydney",
+    "london": "Europe/London",
+    "new york": "America/New_York",
+    "tokyo": "Asia/Tokyo",
+    "beijing": "Asia/Shanghai",
+    "paris": "Europe/Paris",
     "gmt": "UTC",
     "utc": "UTC",
 }
 TZ = re.compile(
-    r"\b(?:[A-Z][a-z]+/[A-Za-z_]+|(?:Toronto|Vancouver|Eastern|Pacific|Mountain|Central|Calgary)(?=\s+(?:local )?time)|E[SD]?T|P[SD]?T|MT|UTC|GMT|CST|IST|BST)\b",
+    r"\b(?:[A-Z][a-z]+/[A-Za-z_]+|(?:Toronto|Vancouver|Eastern|Pacific|Mountain|Central|Calgary|Sydney|London|New York|Tokyo|Beijing|Paris)(?=\s+(?:local )?time)|E[SD]?T|P[SD]?T|MT|UTC|GMT|CST|IST|BST)\b",
     re.I,
 )
+
+
+# These are local vocabulary substitutions, never a translation service. Class
+# evidence keeps the original wording and is not reconstructed from this text.
+ZH_DAY = re.compile(r"(本|下|这)?(?:周|星期)([一二三四五六日天])")
+ZH_DATE = re.compile(r"(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})[日号]")
+ZH_WORDS = {
+    "没有变化": "no changes",
+    "没有变动": "no changes",
+    "不取消": "not cancelled",
+    "无需准备": "no preparation",
+    "不用交": "no assignment",
+    "没有更改": "no changes",
+    "照常": "as usual",
+    "延期至": "is now due",
+    "延长至": "is now due",
+    "延期到": "is now due",
+    "推迟到": "postponed until",
+    "截止日期": "deadline",
+    "截止时间": "deadline",
+    "截止": "due",
+    "作业": "Assignment",
+    "实验报告": "Lab report",
+    "多伦多时间": "Toronto time",
+    "明天": "tomorrow",
+    "今天": "today",
+    "调至": "moves to",
+    "改到": "moves to",
+    "换到": "moves to",
+    "改在": "moves to",
+    "改为": "moves to",
+    "停课": "cancelled",
+    "取消": "cancelled",
+    "小测": "quiz",
+    "考试": "exam",
+    "带上": "bring",
+    "复习": "review",
+    "准备": "prepare",
+}
+
+
+def notice_text(text):
+    if not re.search(r"[\u3400-\u9fff]", text):
+        return text
+
+    def day(m):
+        prefix = {"下": "next ", "本": "this ", "这": "this "}.get(m[1], "")
+        return " " + prefix + updates.DAYS[min(6, "一二三四五六日天".index(m[2]))] + " "
+
+    def short_date(m):
+        if not 1 <= int(m[2]) <= 12:
+            return m[0]
+        return (
+            " "
+            + updates.MONTHS[int(m[2]) - 1]
+            + " "
+            + m[3]
+            + (" " + m[1] if m[1] else "")
+            + " "
+        )
+
+    text = ZH_DATE.sub(short_date, ZH_DAY.sub(day, text))
+    for label, word in ZH_WORDS.items():
+        text = text.replace(label, " " + word + " ")
+    return " ".join(text.split())
+
+
+def clauses(text):
+    parts = re.split(
+        r"[\n。；！]+|(?<=[!?;])\s+|(?<!\bJan)(?<!\bFeb)(?<!\bMar)(?<!\bApr)(?<!\bJun)(?<!\bJul)(?<!\bAug)(?<!\bSep)(?<!\bOct)(?<!\bNov)(?<!\bDec)\.\s+(?=[A-Z])",
+        text,
+    )
+    # Commas in "Jan 15, 2027" and lists of chapters are not event boundaries.
+    for part in parts:
+        yield from re.split(
+            r"[,，]\s*(?:(?:and|but|also)\s+)?(?=(?:the\s+)?(?:problem\s*set|assignment|homework|lab report|worksheet|essay|bring|read|prepare|review|quiz|exam|no changes? to|no (?:pre-lab|assignment|tutorial)|TUT\d|LEC\d|PRA\d|作业|实验报告|带上|复习|准备))",
+            part,
+            flags=re.I,
+        )
 
 
 class VisibleText(HTMLParser):
@@ -129,9 +214,17 @@ class VisibleText(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.parts, self.hidden = [], []
+        self.ended = False
 
     def handle_starttag(self, tag, attrs):
         attr = {key: (value or "").lower() for key, value in attrs}
+        if attr.get("id") in (
+            "divrplyfwdmsg",
+            "appendonsend",
+        ) or "gmail_quote" in attr.get("class", ""):
+            self.ended = True
+        if self.ended:
+            return
         style = re.sub(r"\s+", "", attr.get("style", ""))
         if tag in self.void:
             if tag in {"br", "hr"} and not self.hidden:
@@ -191,7 +284,7 @@ class VisibleText(HTMLParser):
             self.parts.append("\n")
 
     def handle_data(self, data):
-        if not self.hidden:
+        if not self.hidden and not self.ended:
             self.parts.append(data)
 
 
@@ -210,8 +303,11 @@ def assignment_id(value):
 
 def clean_body(raw):
     parser = VisibleText()
-    parser.feed(raw[:MAX_TEXT])
-    parser.close()
+    try:
+        parser.feed(raw[:MAX_TEXT])
+        parser.close()
+    except (AssertionError, ValueError, RecursionError):
+        return ""
     parts = []
     for line in "".join(parser.parts).splitlines()[:400]:
         line = " ".join(
@@ -242,15 +338,57 @@ def sections(text):
     return {a.upper() + b for a, b in SECTION.findall(text)}
 
 
+def subject_codes(text):
+    # A room, term or year in a subject is not a competing course.
+    clean = updates.DATE.sub(" ", SEASON.sub(" ", SECTION.sub(" ", text)))
+    clean = re.sub(r"\b[A-Z]{1,2}[ -]?\d{3,4}\b", " ", clean)
+    return {
+        code for code in updates.course_codes(clean) if not re.search(r"20\d\d$", code)
+    }
+
+
+def normalized_room(value):
+    return re.sub(r"\broom\b|[ -]", "", value.lower())
+
+
 def exact_time(day, text, campus):
+    offsets = list(
+        re.finditer(r"\b(?:UTC|GMT)\s*([+-])(\d{1,2})(?::?(\d{2}))?\b", text, re.I)
+    )
+    if len(offsets) > 1:
+        return None, campus, "Multiple time zones"
+    offset = offsets[0] if offsets else None
+    if offset:
+        text = text[: offset.start()] + " " + text[offset.end() :]
     matches = list(CLOCK.finditer(text))
     zones = {x.group() for x in TZ.finditer(text)}
+    if offset and zones:
+        return None, campus, "Multiple time zones"
     if len(zones) > 1 or len(matches) > 1:
         return None, campus, "Multiple times or zones"
     name = next(iter(zones), "")
     zone = TZ_NAMES.get(name.lower(), name) or campus
     if not day or not matches:
         return None, zone, "Missing date or time"
+    if offset:
+        sign, hh, mm = offset.groups()
+        if int(hh) > 14 or int(mm or 0) > 59 or int(hh) == 14 and int(mm or 0):
+            return None, offset[0], "Invalid UTC offset"
+        delta = (1 if sign == "+" else -1) * (int(hh) * 60 + int(mm or 0))
+        zone = f"UTC{sign}{int(hh):02}:{int(mm or 0):02}"
+    elif name.upper() in ("CST", "BST", "IST"):
+        return None, name, "Ambiguous time zone"
+    elif not zones:
+        suffix = text[matches[0].end() :].strip()
+        unknown = re.match(r"(?:[A-Z]{2,5}\b|[a-zA-Z -]{2,35}\s+[Tt]ime\b)", suffix)
+        if unknown and unknown[0].lower() not in {
+            "local time",
+            "campus time",
+            "on",
+            "by",
+            "at",
+        }:
+            return None, unknown[0], "Confirm the time zone"
     h, m, ampm, h24, m24, noon = matches[0].groups()
     if ampm and not 1 <= int(h) <= 12:
         return None, zone, "Invalid time"
@@ -261,7 +399,7 @@ def exact_time(day, text, campus):
     )
     try:
         naive = datetime(day.year, day.month, day.day, hour, int(m or m24 or 0))
-        tz = ZoneInfo(zone)
+        tz = timezone(timedelta(minutes=delta)) if offset else ZoneInfo(zone)
         value = naive.replace(tzinfo=tz)
         if (
             value.utcoffset() != value.replace(fold=1).utcoffset()
@@ -389,6 +527,12 @@ def extract(
     course = rule.get("course", "")
     if not course:
         common.append("Confirm the course")
+    if (
+        updates.course_codes(course)
+        and subject_codes(subject)
+        and not updates.same_course(subject, course)
+    ):
+        common.append("Check the subject and course")
     combined = subject + " " + body
     if term:
         if (season := SEASON.search(combined)) and not updates.in_session(
@@ -406,14 +550,13 @@ def extract(
         common.append("Forwarded message")
     ids = {cid for url in URL.findall(body) if (cid := assignment_id(url))}
     text = URL.sub(" ", body).replace("’", "'")
-    segments = re.split(
-        r"\n+|(?<=[!?;])\s+|(?<!\bJan)(?<!\bFeb)(?<!\bMar)(?<!\bApr)(?<!\bJun)(?<!\bJul)(?<!\bAug)(?<!\bSep)(?<!\bOct)(?<!\bNov)(?<!\bDec)\.\s+(?=[A-Z])",
-        text,
-    )
     items = []
     context = None
-    for line in segments[:200]:
-        line = " ".join(line.split())[:600]
+    for index, part in enumerate(clauses(text)):
+        if index >= 200:
+            break
+        original = " ".join(part.split())[:600]
+        line = notice_text(original)
         if not line or NEGATIVE.search(line) or UNSAFE.search(line):
             continue
         reasons = common.copy()
@@ -468,7 +611,7 @@ def extract(
                 event(
                     "Assignment",
                     title,
-                    line,
+                    original,
                     rule,
                     day,
                     tz,
@@ -484,7 +627,13 @@ def extract(
             context = None
         else:
             kind = ""
-            room = ROOM.search(updates.DATE.sub(" [date] ", line))
+            location = updates.DATE.sub(" [date] ", line)
+            # Prefer the destination of a move over an earlier "room 101".
+            rooms = list(ROOM.finditer(location))
+            room = next(
+                (r for r in rooms if r[0].lower().startswith("to ")),
+                rooms[0] if rooms else None,
+            )
             if CANCEL.search(line):
                 kind = "Cancelled"
             elif room and (
@@ -542,6 +691,17 @@ def extract(
                 meeting = term["meetings"][links[0]["index"]]
                 section = meeting["section"]
                 prior = f"{meeting['start']}–{meeting['end']} {meeting['room']}".strip()
+                if kind == "Room change" and (
+                    before := re.search(
+                        r"\bfrom\s+(?:room\s+)?([a-z]{0,5}[ -]?\d{2,5}[A-Z]?)\s+to\b",
+                        location,
+                        re.I,
+                    )
+                ):
+                    if meeting["room"] and normalized_room(
+                        meeting["room"]
+                    ) != normalized_room(before[1]):
+                        reasons.append("Original room differs from timetable")
             else:
                 prior = ""
             title = kind + (
@@ -555,7 +715,7 @@ def extract(
                 event(
                     kind,
                     title,
-                    line,
+                    original,
                     rule,
                     day,
                     campus,

@@ -124,7 +124,7 @@ def match(meta, rules, since, now):
     if not isinstance(subject, str) or len(subject) > 1000:
         return None
     sections = extract.sections(subject)
-    codes = updates.course_codes(extract.ROOM.sub(" ", subject))
+    codes = extract.subject_codes(subject)
     courses = []
     for rule in rules:
         if rule["sender"] != sender:
