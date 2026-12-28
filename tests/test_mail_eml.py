@@ -36,6 +36,21 @@ def read(msg, *rules):
 
 
 class ExportedMail(unittest.TestCase):
+    def test_flow_setup_messages_are_not_exams(self):
+        for text in (
+            "This is a test message from Power Automate.",
+            "Test email",
+            "This is just a test.",
+            "OneDrive sync test",
+            "test",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(read(export(text)).status, "empty")
+        mixed = read(export("Test email. Assignment 1 is due tomorrow at 5 pm."))
+        self.assertEqual([row["kind"] for row in mixed.rows], ["Assignment"])
+        for text in ("Term test on Jan 13.", "Test 1 is on Friday at 2 pm."):
+            self.assertEqual([r["kind"] for r in read(export(text)).rows], ["Exam"])
+
     def test_bound_course_and_relative_date_in_source_time(self):
         plain = read(export())
         mapped = read(export(), RULE)
