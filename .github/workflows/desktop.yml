@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  VERSION: '0.13.0'
+  VERSION: '0.14.0'
   PYTHONUTF8: '1'
 
 jobs:
@@ -125,10 +125,10 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
           ## What's new
 
-          - Quercus explains why sync paused and retries temporary outages. On Mac, the launcher detects an older running copy. Developer accounts with test access enabled can resume a remembered Keychain connection.
-          - In Settings → Outlook, paste a course email to review room changes and deadlines locally. Optional read-only Inbox sync requires your own Microsoft application ID and permission from your organization. See the [Outlook setup guide](https://github.com/Daniel-Chen-The-Creator/Nortivation/blob/v0.13.0/docs/outlook.md).
-          - Compare conflicting email and Quercus deadlines before adding work to your week. Class badges preserve your original timetable. Email summaries with AI are off by default.
-          - On v0.11.0 or v0.12.0, save your work, pause the timer and open Settings → Desktop updates to install the update and restart.
+          - Open Settings → Outlook · Course mail → Choose OneDrive folder. Select a private synced folder and choose Start folder sync. The desktop app checks for new .eml files while running. No separate Python, script or Microsoft app ID is needed in Nortivation.
+          - To save new Outlook messages automatically, first set up a school-approved Power Automate flow. You can also drop an exported .eml into the folder yourself. See the [OneDrive setup guide](https://github.com/Daniel-Chen-The-Creator/Nortivation/blob/v0.14.0/docs/outlook.md#onedrive-folder-sync).
+          - Review each suggestion before adding it to your week. Set optional sender filters, pause or resume, and see which files were skipped. Your selected folder and duplicate checks survive a restart.
+          - On desktop v0.11.0 or later, save your work, pause the timer and open Settings → Desktop updates to install and restart.
 
           ## Install Nortivation
 
