@@ -26,7 +26,7 @@ class FolderSync(unittest.TestCase):
         self.root = root / "OneDrive · Example"
         self.root.mkdir()
         self.stop = threading.Event()
-        self.deferred = set()
+        self.deferred = ()
         self.connect()
 
     def connect(self, rules=None):
@@ -259,10 +259,44 @@ class FolderSync(unittest.TestCase):
                 self.assertEqual(first["unreadable"], 1)
                 failed = set(self.deferred)
             second = self.check()
-            self.assertEqual(second["pending"], 1)
+            self.assertEqual(second["pending"], 0)
+            self.assertEqual(second["unreadable"], 1)
             with store.db() as s:
                 self.assertFalse(failed.intersection(s.outlook["folder"]["seen"]))
             self.assertEqual(self.check()["counts"], {"matched": 2})
+
+    def test_multiple_batches_of_placeholders_cannot_block_older_mail(self):
+        good = self.put("course.eml")
+        now = time.time()
+        os.utime(good, (now - 120, now - 120))
+        for index in range(5):
+            self.put(f"pending-{index}.eml")
+        read = folder.read_entry
+        attempts = []
+
+        def offline(*args):
+            name = args[2]
+            attempts.append(name)
+            if name != "course.eml":
+                raise PermissionError
+            return read(*args)
+
+        with patch.object(folder, "MAX_BATCH", 2):
+            with patch.object(folder, "read_entry", side_effect=offline):
+                for _ in range(3):
+                    status = self.check()
+                self.assertEqual(status["counts"], {"matched": 1})
+                self.assertEqual(len(set(attempts)), 6)
+                self.assertEqual(status["unreadable"], 5)
+                self.assertEqual(status["pending"], 0)
+                attempts.clear()
+                for _ in range(3):
+                    self.check()
+                self.assertEqual(len(set(attempts)), 5)
+            for _ in range(3):
+                status = self.check()
+        self.assertEqual(status["unreadable"], 0)
+        self.assertEqual(status["counts"], {"matched": 1, "duplicate": 5})
 
     def test_worker_wakes_processes_new_files_and_stops(self):
         self.put()

@@ -188,8 +188,7 @@ def collect(folder, term, zone, stop, deferred):
     """Bound the work per pass. Unreadable placeholders cannot starve later arrivals."""
     found = {}
     results = {}
-    failed = set()
-    skipped = missing = pending = total = 0
+    skipped = missing = attempted = total = 0
     with opened(folder) as fd:
         with os.scandir(fd if fd is not None else folder["path"]) as entries:
             for number, entry in enumerate(entries):
@@ -218,33 +217,41 @@ def collect(folder, term, zone, stop, deferred):
                     raise Issue("limit")
 
         unseen = [k for k in found if k not in folder["seen"]]
-        unseen.sort(key=lambda k: (k in deferred, -found[k][2]))
+        # Try new files first. Keep a FIFO across *all* failed batches, even
+        # when several pages of cloud-only placeholders are still unavailable.
+        retry = {
+            k: i
+            for i, k in enumerate(deferred)
+            if k in found and k not in folder["seen"]
+        }
+        unseen.sort(key=lambda k: (retry.get(k, -1), -found[k][2]))
         for key in unseen:
             if cancelled(stop):
                 raise Stopped
             name, size, modified = found[key]
             cost = size if size <= eml.MAX_FILE else 0
             if (
-                len(results) + len(failed) >= MAX_BATCH
+                attempted >= MAX_BATCH
                 or total + cost > MAX_BYTES
                 or 0 <= time.time() - modified < SETTLE
             ):
-                pending += 1
                 continue
+            retry.pop(key, None)
+            attempted += 1
             total += cost
             try:
                 results[key] = read_entry(folder, fd, name, key, size, term, zone)
             except OSError:
-                failed.add(key)
+                retry[key] = len(retry)
 
     seen = {k: folder["seen"][k] for k in folder["seen"] if k in found}
     details = dict(
         files=len(found),
-        pending=pending,
-        unreadable=missing + len(failed),
+        pending=len(unseen) - len(results) - len(retry),
+        unreadable=missing + len(retry),
         skipped=skipped,
     )
-    return seen, results, details, failed
+    return seen, results, details, tuple(retry)
 
 
 def save(s, folder, seen, results):
@@ -283,16 +290,16 @@ def scan(stop, deferred):
         folder = box.get("folder")
         if not folder or folder["paused"]:
             progress = {}
-            return set()
+            return ()
         if cancelled(stop):
-            return set()
+            return ()
         version = revision(box)
         offering = mail.offering(s)
         term, zone = s.get("term"), s["zone"]
     last = progress if progress.get("version") == version else {}
     progress = dict(last, version=version, scanning=True)
     try:
-        seen, results, details, failed = collect(folder, term, zone, stop, deferred)
+        seen, results, details, retry = collect(folder, term, zone, stop, deferred)
         with store.db() as s:
             box = mail.workspace(s)
             if (
@@ -303,7 +310,7 @@ def scan(stop, deferred):
                 raise Stopped
             save(s, box["folder"], seen, results)
         progress = dict(version=version, checked=int(time.time()), **details)
-        return failed
+        return retry
     except Stopped:
         progress = last
     except (Issue, PermissionError, OSError) as exc:
@@ -318,11 +325,11 @@ def scan(stop, deferred):
     except Exception:
         # Do not log an OS exception, file name, sender or path.
         progress = dict(last, version=version, issue="retry", scanning=False)
-    return set()
+    return ()
 
 
 def worker(stop):
-    deferred = set()
+    deferred = ()
     while not stop.is_set():
         wake.clear()
         if lock.acquire(blocking=False):

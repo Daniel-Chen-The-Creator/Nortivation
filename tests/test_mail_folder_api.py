@@ -51,7 +51,7 @@ class FolderAPI(MailCase):
 
     def scan(self):
         mail_folder.wake.clear()
-        mail_folder.scan(threading.Event(), set())
+        mail_folder.scan(threading.Event(), ())
         return self.call("overview")
 
     def test_loopback_no_paths_and_no_implicit_reads(self):
