@@ -130,12 +130,14 @@ class Job:
         with auth.gate:
             self.check()
             if secret is not old:
-                durable = vault.save(
+                durable, leftover = vault.save(
                     self.profile["slot"], secret, self.profile["durable"]
                 )
                 with store.db() as s:
                     box = self.current(s)
                     box["connection"]["durable"] = self.profile["durable"] = durable
+                    if leftover:
+                        auth.queue_cleanup(box, self.profile["slot"])
         self.secret = secret
         return token
 

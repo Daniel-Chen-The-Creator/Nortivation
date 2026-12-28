@@ -218,11 +218,39 @@ def forget(box):
         "authorization",
         "syncIssue",
         "loginIssue",
-        "cleanupIssue",
         "aiEnabled",
         "morning",
     ):
         box.pop(name, None)
+
+
+def queue_cleanup(box, slot):
+    # An opaque storage handle can only be used by the deletion path.
+    slots = box.setdefault("cleanup", [])
+    if slot not in slots:
+        slots.append(slot)
+
+
+def retire(profile):
+    if vault.discard(profile) and profile["durable"]:
+        with store.db() as s:
+            box = mail.workspace(s)
+            box["cleanup"] = [k for k in box.get("cleanup", []) if k != profile["slot"]]
+
+
+def cleanup():
+    """One explicit retry, never an automatic loop of keychain prompts."""
+    with gate:
+        with store.db() as s:
+            box = mail.workspace(s)
+            active = box.get("connection", {})
+            protected = active.get("slot") if active.get("durable") else None
+            pending_slots = list(box.get("cleanup", []))
+        failed = [k for k in pending_slots if k != protected and not vault.erase(k)]
+        with store.db() as s:
+            box = mail.workspace(s)
+            box["cleanup"] = failed
+        return not failed
 
 
 def finish_login(attempt, reg):
@@ -244,7 +272,7 @@ def finish_login(attempt, reg):
                     preserved = True
                 except Issue:
                     pass
-            profile["durable"] = vault.save(profile["slot"], secret)
+            profile["durable"], leftover = vault.save(profile["slot"], secret)
             try:
                 with store.db() as s:
                     box = mail.workspace(s)
@@ -260,12 +288,15 @@ def finish_login(attempt, reg):
                             for name in ("cursor", "progress", "rebuilding", "synced"):
                                 box.pop(name, None)
                     box["connection"] = profile
+                    if old and old["durable"]:
+                        queue_cleanup(box, old["slot"])
+                    if leftover:
+                        queue_cleanup(box, profile["slot"])
             except Exception:
                 vault.discard(profile)
                 raise
-            if old and not vault.discard(old):
-                with store.db() as s:
-                    mail.workspace(s)["cleanupIssue"] = True
+            if old:
+                retire(old)
             pending = None
             return
     except Issue as exc:
@@ -329,6 +360,7 @@ def disconnect():
             connection = box.get("connection")
             mail.clear_sources(s, forget_ignored=True)
             forget(box)
-        if connection and not vault.discard(connection):
-            with store.db() as s:
-                mail.workspace(s)["cleanupIssue"] = True
+            if connection and connection["durable"]:
+                queue_cleanup(box, connection["slot"])
+        if connection:
+            retire(connection)

@@ -112,6 +112,13 @@ def disconnect(data: Account):
     return True
 
 
+@router.post("/cleanup")
+def cleanup():
+    if not auth.cleanup():
+        raise HTTPException(409, "Unlock system storage and retry cleanup.")
+    return True
+
+
 @router.post("/sources")
 def sources(data: Account):
     with auth.gate, db() as s:
@@ -187,7 +194,7 @@ def connection_view(s, box):
         signingIn=auth.pending is not None,
         authorization=auth.problem(box),
         loginIssue=box.get("loginIssue", ""),
-        cleanupIssue=box.get("cleanupIssue", False),
+        cleanupIssue=bool(box.get("cleanup")),
         paused=box.get("paused", False),
         days=rules.get("days", 7),
         sourceCount=len(mail.active_rules(box)),

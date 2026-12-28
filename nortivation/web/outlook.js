@@ -215,7 +215,7 @@ export function createOutlook({
             : `<p>Find room changes, deadlines and preparation in your Inbox. Start with the last 7 days and choose exactly which senders to include.</p>`
       }
       ${note(data.loginIssue)}
-      ${data.cleanupIssue ? '<p class="mailWarning">Local access stopped, but secure storage could not remove a previous entry. Revoke the grant in your Microsoft account.</p>' : ""}
+      ${data.cleanupIssue ? `<p class="mailWarning">A previous sign-in could not be removed from secure storage. Unlock it and retry cleanup. You can also revoke access in your Microsoft account.</p>${btn("cleanup", "Retry cleanup")}` : ""}
       ${
         !data.signingIn
           ? `<div class="row wrap">
@@ -682,8 +682,10 @@ export function createOutlook({
       returnToCard();
       return toast("Outlook disconnected on this computer.");
     }
-    if (["pause", "sync", "cancel"].includes(action)) {
-      const payload = action === "cancel" ? {} : { binding: data.binding };
+    if (["pause", "sync", "cancel", "cleanup"].includes(action)) {
+      const payload = ["cancel", "cleanup"].includes(action)
+        ? {}
+        : { binding: data.binding };
       if (action === "pause") payload.paused = !data.paused;
       await call(action, payload);
       await refresh();

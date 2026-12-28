@@ -306,6 +306,52 @@ class Consent(LoginCase):
             self.assertNotIn("cursor", s.outlook)
             self.assertEqual(s.outlook["offering"], mail.offering(s))
 
+    def test_disconnect_with_locked_storage_can_retry_cleanup_without_signing_in(self):
+        before = self.login()
+        old = self.connection()
+        with patch.object(vault, "native_delete", side_effect=PermissionError):
+            self.call("disconnect", binding=before["binding"])
+            self.assertTrue(self.view()["cleanupIssue"])
+            self.assertFalse(self.view()["connected"])
+            self.assertFalse(vault.memory)
+            self.assertNotIn(old["slot"], str(self.view()))
+            self.call("cleanup", 409)
+        self.assertTrue(self.call("cleanup"))
+        self.assertFalse(self.view()["cleanupIssue"])
+        self.assertFalse(self.protected)
+        self.issuer.acquire_token_interactive.assert_called_once()
+        self.issuer.acquire_token_silent_with_error.assert_not_called()
+
+    def test_replacing_account_retains_only_cleanup_handle_and_never_targets_new_key(
+        self,
+    ):
+        self.login()
+        old = self.connection()
+        with patch.object(vault, "native_delete", side_effect=PermissionError):
+            self.login()
+        new = self.connection()
+        self.assertTrue(self.view()["cleanupIssue"])
+        self.assertNotIn(old["slot"], vault.memory)
+        self.assertTrue(self.call("cleanup"))
+        self.assertEqual(list(self.protected), [new["slot"]])
+        self.assertIn(new["slot"], vault.memory)
+        self.assertFalse(self.view()["cleanupIssue"])
+
+    def test_partial_native_failure_only_uses_memory_and_can_clean_orphan(self):
+        def failed_write(slot, payload):
+            self.protected[slot] = payload
+            raise OSError("write disrupted")
+
+        self.write.side_effect = failed_write
+        with patch.object(vault, "native_delete", side_effect=PermissionError):
+            view = self.login()
+        self.assertFalse(view["durable"])
+        self.assertTrue(view["cleanupIssue"])
+        self.call("cleanup")
+        self.assertFalse(self.protected)
+        self.assertTrue(vault.memory)
+        self.assertFalse(self.view()["authorization"])
+
 
 class NativeVault(MailCase):
     def test_mac_keychain_only_holds_wrapping_key_and_deletion(self):

@@ -88,18 +88,16 @@ def native_delete(slot):
 
 
 def save(slot, secret, persist=True):
+    """Return durability and whether a failed write needs manual cleanup."""
     memory[slot] = secret
     if persist:
         try:
             native_write(slot, json.dumps(asdict(secret)))
-            return True
+            return True, False
         except Exception:
             # No disk fallback. A failed refresh must not leave a usable older file.
-            try:
-                native_delete(slot)
-            except Exception:
-                pass
-    return False
+            return False, not erase(slot)
+    return False, False
 
 
 def load(connection):
@@ -113,12 +111,15 @@ def load(connection):
     return secret
 
 
+def erase(slot):
+    try:
+        native_delete(slot)
+    except Exception:
+        return False
+    return True
+
+
 def discard(connection):
     slot = connection["slot"]
     memory.pop(slot, None)
-    if connection["durable"]:
-        try:
-            native_delete(slot)
-        except Exception:
-            return False
-    return True
+    return not connection["durable"] or erase(slot)
