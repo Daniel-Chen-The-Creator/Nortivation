@@ -1915,7 +1915,7 @@ const $$ = (q) => Array.from(document.querySelectorAll(q));
 function alerts() {
   modal(
     "Notifications",
-    `<div class="row between">${button("settings", "settings", "Settings", "text")}${button("read", "check", "Mark all read", "text")}</div>${mail.inbox()}${s.alerts.map((a) => `<div class="notice"><b class="${a.read ? "" : "violet"}">${esc(a.kind)}</b><p>${esc(a.course)} · ${esc(a.title)}</p><small>${local(a.at).replace("T", " ")}${a.due ? (a.task === "quercus-access" ? " · Expires " : " · Due ") + local(a.due).replace("T", " ") : ""}</small>${a.courseNotice && notices().some((n) => n.id === a.courseNotice) ? button("notice", "", "Check original notice", "text", a.courseNotice) : ""}</div>`).join("") || "<p>New items, date changes and 72-hour reminders appear here.</p>"}`,
+    `<div class="row between">${button("settings", "settings", "Settings", "text")}${button("read", "check", "Mark all read", "text", mail.briefId())}</div>${mail.inbox()}${s.alerts.map((a) => `<div class="notice"><b class="${a.read ? "" : "violet"}">${esc(a.kind)}</b><p>${esc(a.course)} · ${esc(a.title)}</p><small>${local(a.at).replace("T", " ")}${a.due ? (a.task === "quercus-access" ? " · Expires " : " · Due ") + local(a.due).replace("T", " ") : ""}</small>${a.courseNotice && notices().some((n) => n.id === a.courseNotice) ? button("notice", "", "Check original notice", "text", a.courseNotice) : ""}</div>`).join("") || "<p>New items, date changes and 72-hour reminders appear here.</p>"}`,
   );
 }
 function planningTasks() {
@@ -2028,7 +2028,7 @@ async function act(b) {
   if (a === "testQuercus") return developerForm();
   if (a === "alerts") return alerts();
   if (a === "read") {
-    await api("read", {});
+    await api("read", { brief: id });
     await refresh();
     return alerts();
   }
@@ -2564,6 +2564,8 @@ document.addEventListener("submit", async (e) => {
   }
 });
 dialog.addEventListener("close", () => {
+  // The browser queues close events. A sign-in can already have reopened Settings.
+  if (dialog.open) return;
   if ($("#quercusTest")) $("#quercusTest").reset();
   mail.cleanup();
   document.body.append($("#toast"));

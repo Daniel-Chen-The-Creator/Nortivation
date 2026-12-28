@@ -48,11 +48,6 @@ class Stopped(Exception):
     pass
 
 
-def binding(box):
-    profile = box.get("connection")
-    return mail.key(profile["slot"], box["generation"]) if profile else ""
-
-
 def ready(s, box, manual, now):
     if (
         not box.get("connection")
@@ -87,7 +82,7 @@ class Job:
     def __init__(self, s, box, now, stop):
         self.stop, self.now = stop, now
         self.cancelled = False
-        self.binding = binding(box)
+        self.binding = mail.binding(box)
         self.profile = box["connection"]
         self.rules = mail.active_rules(box)
         self.settings = box["rules"]
@@ -106,7 +101,7 @@ class Job:
         if (
             self.cancelled
             or (self.stop and self.stop.is_set())
-            or self.binding != binding(box)
+            or self.binding != mail.binding(box)
             or not auth.registration()
             or not auth.registration().accepts(self.profile)
             or self.context != mail.offering(s)
@@ -285,7 +280,7 @@ def sync(*, manual=False, expected="", background=False, stop=None):
             if not auth.updating():
                 mail.purge(box, now)
                 mail_digest.refresh(s, now)
-            if expected and expected != binding(box):
+            if expected and expected != mail.binding(box):
                 raise Stopped
             if not ready(s, box, manual, now):
                 raise Stopped

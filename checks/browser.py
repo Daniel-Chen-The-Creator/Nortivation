@@ -372,10 +372,18 @@ def check_connected(page):
     card.locator("[data-act=mail-disconnect]").click()
     expect(page.locator("dialog")).to_contain_text("revoke")
     observers = []
-    for action, selector in [("sources", "#mailSources"), ("review", "#mailResults")]:
+    for action, selector in [
+        ("sources", "#mailSources"),
+        ("review", "#mailResults"),
+        ("disconnect", "#mailDisconnect"),
+        ("ai", "#mailAISettings"),
+        ("connect", "#mailConsent"),
+    ]:
         other = page.context.new_page()
         other.goto(URL)
         other.locator("#tools [data-act=settings]").click()
+        if action in ("disconnect", "ai", "connect"):
+            other.locator("#outlookCard details summary").click()
         other.locator(f"#outlookCard [data-act=mail-{action}]").click()
         expect(other.locator(selector)).to_be_visible()
         observers.append((other, selector))

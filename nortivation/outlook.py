@@ -39,8 +39,17 @@ def stamp():
     return int(time.time())
 
 
-class Connect(Model):
+class Workspace(Model):
+    # Paste-only profiles have no account binding.
+    binding: str = Field(default="", max_length=24)
+
+
+class Connect(Workspace):
     consent: Literal[True]
+
+
+class Target(Model):
+    id: str = Field(pattern=r"^[0-9a-f]{24}$")
 
 
 class Account(Model):
@@ -81,7 +90,7 @@ class Pause(Account):
 
 def bound(s, data):
     box = mail.workspace(s)
-    if auth.pending or mail_sync.binding(box) != data.binding:
+    if auth.pending or mail.binding(box) != data.binding:
         raise HTTPException(409, "Outlook changed. Reopen Settings to continue.")
     return box
 
@@ -89,17 +98,20 @@ def bound(s, data):
 @router.post("/connect")
 def connect(data: Connect):
     try:
-        auth.begin()
+        auth.begin(data.binding)
     except auth.Issue as exc:
         if exc.code == "busy":
             raise HTTPException(409, "A sign-in is already open.") from None
+        if exc.code == "changed":
+            raise HTTPException(409, "Outlook changed. Reopen Settings.") from None
         raise HTTPException(409, "Set up a Microsoft desktop app ID first.") from None
     return True
 
 
 @router.post("/cancel")
-def cancel():
-    auth.cancel()
+def cancel(data: Target):
+    if not auth.cancel(data.id):
+        raise HTTPException(409, "This sign-in has already ended.")
     return True
 
 
@@ -184,14 +196,16 @@ def connection_view(s, box):
     profile = box.get("connection", {})
     rules = box.get("rules", {})
     job = mail_sync.active
+    attempt = auth.pending
     return dict(
         configured=bool(config),
         personal=bool(config and config.personal),
         connected=bool(profile),
         account=profile.get("account", ""),
-        binding=mail_sync.binding(box),
+        binding=mail.binding(box),
         durable=profile.get("durable", False),
-        signingIn=auth.pending is not None,
+        signingIn=attempt is not None,
+        signInId=attempt or "",
         authorization=auth.problem(box),
         loginIssue=box.get("loginIssue", ""),
         cleanupIssue=bool(box.get("cleanup")),
@@ -201,7 +215,7 @@ def connection_view(s, box):
         opportunities=rules.get("opportunities", False),
         sourcesChanged=bool(rules and box.get("offering") != mail.offering(s)),
         partial=bool(box.get("progress")),
-        syncing=job is not None and job.binding == mail_sync.binding(box),
+        syncing=job is not None and job.binding == mail.binding(box),
         notBefore=box.get("notBefore", 0),
         waiting=box.get("notBefore", 0) > mail_sync.clock(),
         syncIssue=box.get("syncIssue", ""),
@@ -217,10 +231,6 @@ class Paste(Model):
     section: str = Field(default="", max_length=50)
     sent: datetime | None = None
     type: Literal["course", "opportunity"] = "course"
-
-
-class Target(Model):
-    id: str = Field(pattern=r"^[0-9a-f]{24}$")
 
 
 class Action(Target):
@@ -288,11 +298,10 @@ def summary(data: mail_summary.Request):
 
 
 @router.post("/read-brief")
-def read_brief():
+def read_brief(data: Target):
     with db() as s:
-        summary = mail.workspace(s).get("daily")
-        if summary:
-            summary["read"] = True
+        if not mail_digest.mark_read(mail.workspace(s), data.id):
+            raise HTTPException(409, "The morning brief changed. Reopen Notifications.")
     return True
 
 
@@ -356,11 +365,11 @@ def detail(data: Target):
         profile = s.outlook.get("connection")
         refs = [r.get("link") for r in reversed(item["refs"])]
         bound_to_account = profile and profile["scope"] == item["scope"]
-        generation = mail_sync.binding(s.outlook)
+        generation = mail.binding(s.outlook)
     if bound_to_account and any(refs):
         with auth.gate:
             with db() as s:
-                if mail_sync.binding(mail.workspace(s)) != generation:
+                if mail.binding(mail.workspace(s)) != generation:
                     raise HTTPException(409, "Reopen this item in Review.")
             try:
                 secret = auth.read(profile)
@@ -556,8 +565,9 @@ def action(data: Action):
 
 
 @router.post("/clear")
-def clear():
+def clear(data: Workspace):
     with auth.gate, db() as s:
+        bound(s, data)
         mail.clear_sources(s, include_paste=True)
         if s.outlook.get("connection"):
             s.outlook["paused"] = True

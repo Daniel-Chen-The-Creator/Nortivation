@@ -24,6 +24,12 @@ def workspace(s):
     return box
 
 
+def binding(box):
+    """Identify the account and revision the user saw, never the credential."""
+    profile = box.get("connection")
+    return key(profile["slot"], box["generation"]) if profile else ""
+
+
 def offering(s):
     return key(s.get("term"), s["zone"])
 

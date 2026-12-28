@@ -55,6 +55,21 @@ export function createOutlook({
     if (changed) {
       const ids = new Set(data.items.map((row) => row.id));
       const rebound = previous.binding !== data.binding;
+      if (dialog.open && dialog.querySelector(".mailInbox")) {
+        dialog.querySelector(".mailInbox").outerHTML = inbox();
+        const mark = dialog.querySelector("[data-act=read]");
+        if (mark) mark.dataset.id = data.daily?.id || "";
+      }
+      if (
+        dialog.open &&
+        ((rebound &&
+          dialog.querySelector(
+            "#mailDisconnect, #mailConsent, #mailAISettings",
+          )) ||
+          (previous.daily?.id !== data.daily?.id &&
+            dialog.querySelector("#mailDaily")))
+      )
+        dialog.close();
       if (rebound || previous.items.some((row) => !ids.has(row.id))) {
         request++;
         pendingExcerpt = null;
@@ -229,7 +244,7 @@ export function createOutlook({
       <div class="row between wrap"><b>Outlook · Course mail</b><span class="mailTag ${data.authorization ? "attention" : ""}" role="status">${status}</span></div>
       ${
         data.signingIn
-          ? `<p>Finish signing in with Microsoft in your browser. You can close the Microsoft tab if you cancel.</p>${btn("cancel", "Cancel sign-in")}`
+          ? `<p>Finish signing in with Microsoft in your browser. You can close the Microsoft tab if you cancel.</p>${btn("cancel", "Cancel sign-in", "outline", data.signInId)}`
           : data.connected
             ? connected()
             : `<p>Find room changes, deadlines and preparation in your Inbox. Start with the last 7 days and choose exactly which senders to include.</p>`
@@ -252,7 +267,7 @@ export function createOutlook({
         <div class="row wrap">${btn("ai", "Mail summaries · " + (data.aiEnabled ? "On" : "Off"), "outline")}</div>
         <div class="row wrap">
          ${data.connected && !data.authorization ? btn("connect", "Switch account", "text") : ""}
-         ${data.items.length || data.synced || data.partial ? btn("clear", "Clear saved mail details", "text") : ""}
+         ${data.items.length || data.synced || data.partial ? btn("clear", "Clear saved mail details", "text", data.binding) : ""}
          ${data.connected ? btn("disconnect", "Disconnect", "danger") : ""}
         </div></details>`
           : ""
@@ -269,7 +284,7 @@ export function createOutlook({
         <div class="mailFacts"><b>What the planner checks</b><p>Inbox senders, subjects and dates in your selected range. Only matching senders and courses are opened for text. No attachments, replies, moves or changes to read status.</p></div>
         <p>Choose a school or work account${data.personal ? " or a personal Microsoft account" : ""}. Your school may require administrator approval. Sign in only on Microsoft’s page.</p>
         <p>${data.connected ? "Changing accounts clears old rules, links and evidence. Your chosen tasks stay." : "After signing in, confirm sources before the first check."} AI summaries stay off until you enable them.</p>
-        <div class="row wrap">${btn("authorize", "Continue with Microsoft", "primary")}${btn("card", "Cancel", "text")}</div>
+        <div class="row wrap">${btn("authorize", "Continue with Microsoft", "primary", data.binding)}${btn("card", "Cancel", "text")}</div>
         ${btn("paste", "Paste a course email", "text")}
       </div>`,
       );
@@ -399,7 +414,7 @@ export function createOutlook({
   function disconnect() {
     modal(
       "Disconnect Outlook",
-      `<div class="mailUI mailStack">
+      `<div id="mailDisconnect" class="mailUI mailStack">
       <p>Stop access to <b>${esc(data.account)}</b> on this computer. The local sign-in, source rules, Inbox links, evidence and unadopted Outlook suggestions will be removed.</p>
       <p>Chosen tasks, timer history and manually pasted items stay. No mailbox content changes.</p>
       <div class="mailFacts"><b>To revoke the Microsoft grant too</b><p>For a school or work account, open My Apps at Microsoft, manage this app and revoke permissions. Contact your administrator for an organization-managed grant. For a personal account, remove access under Apps and services.</p></div>
@@ -620,7 +635,7 @@ export function createOutlook({
     const available = state().ai.active;
     modal(
       "Mail summaries",
-      `<div class="mailUI mailStack">
+      `<div id="mailAISettings" class="mailUI mailStack" data-binding="${data.binding}">
       <div><b>${data.aiEnabled ? "Enabled" : "Off by default"}</b>
       <p>Local rules work without AI. You can choose one short excerpt for ChatGPT to summarize. Nothing is shared automatically.</p></div>
       <div class="mailFacts"><p>Inspect the masked text before each request. Masking can miss personal facts. Only share material you’re allowed to send. Usage counts toward your connected ChatGPT plan.</p></div>
@@ -680,7 +695,7 @@ export function createOutlook({
     if (action === "ai-on" || action === "ai-off") {
       await call("summary-settings", {
         enabled: action === "ai-on",
-        binding: data.binding,
+        binding: el.closest("#mailAISettings").dataset.binding,
       });
       await refresh();
       if (!dialog.open || !el.isConnected) return;
@@ -691,10 +706,10 @@ export function createOutlook({
       return summarize(id, el.closest("[data-version]").dataset.version);
     if (action === "send-summary") return sendSummary(id);
 
-    if (action === "daily") return daily();
+    if (action === "daily") return daily(id);
     if (action === "card") return returnToCard();
     if (action === "authorize") {
-      await call("connect", { consent: true });
+      await call("connect", { consent: true, binding: id });
       await refresh();
       return returnToCard();
     }
@@ -709,9 +724,12 @@ export function createOutlook({
       return toast("Outlook disconnected on this computer.");
     }
     if (["pause", "sync", "cancel", "cleanup"].includes(action)) {
-      const payload = ["cancel", "cleanup"].includes(action)
-        ? {}
-        : { binding: data.binding };
+      const payload =
+        action === "cancel"
+          ? { id }
+          : action === "cleanup"
+            ? {}
+            : { binding: data.binding };
       if (action === "pause") payload.paused = !data.paused;
       await call(action, payload);
       await refresh();
@@ -731,7 +749,7 @@ export function createOutlook({
         )
       )
         return;
-      await call("clear");
+      await call("clear", { binding: id });
       await refresh();
       returnToCard();
       return toast("Mail details cleared.");
@@ -791,9 +809,9 @@ export function createOutlook({
     review: "Conflicts & review",
     opportunities: "Opportunities",
   };
-  async function daily() {
+  async function daily(id) {
     const brief = data.daily;
-    if (!brief) return;
+    if (!brief || brief.id !== id) return;
     const byID = new Map(data.items.map((r) => [r.id, r]));
     const groups = Object.entries(brief.groups).map(([key, ids]) => {
       const list = ids.map((id) => byID.get(id)).filter(Boolean);
@@ -809,7 +827,7 @@ export function createOutlook({
       </div>`,
     );
     if (!brief.read) {
-      await call("read-brief");
+      await call("read-brief", { id: brief.id });
       await refresh(false);
     }
   }
@@ -824,7 +842,7 @@ export function createOutlook({
     return `<div class="mailInbox">
       ${
         brief
-          ? `<button class="mailDigest" data-act="mail-daily" type="button">
+          ? `<button class="mailDigest" data-act="mail-daily" data-id="${brief.id}" type="button">
       <strong>${!brief.read ? "● " : ""}Course mail · Morning brief</strong>
       <small>${summary}</small></button>`
           : ""
@@ -838,6 +856,7 @@ export function createOutlook({
     submit,
     cleanup,
     inbox,
+    briefId: () => data.daily?.id || "",
     markers,
     suggestions,
     chip,

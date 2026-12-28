@@ -288,7 +288,7 @@ def finish_login(attempt, reg):
     try:
         profile, secret = interactive(reg)
         with gate:
-            if pending is not attempt:
+            if pending != attempt:
                 return
             if registration() != reg or updating():
                 raise Issue("cancelled")
@@ -340,7 +340,7 @@ def finish_login(attempt, reg):
     except Exception:
         issue = "reconnect"
     with gate:
-        if pending is attempt:
+        if pending == attempt:
             pending = None
             if not updating():
                 with store.db() as s:
@@ -351,7 +351,7 @@ def updating():
     return releases.public()["status"] in ("downloading", "installing")
 
 
-def begin():
+def begin(expected=""):
     global pending
     reg = registration()
     if not reg:
@@ -361,9 +361,12 @@ def begin():
             raise Issue("busy")
         with store.db() as s:
             box = mail.workspace(s)
+            if mail.binding(box) != expected:
+                raise Issue("changed")
             box.pop("loginIssue", None)
             box["generation"] += 1
-        pending = object()
+        # Local dialog identifier only. MSAL manages its own state and nonce.
+        pending = secrets.token_hex(12)
         threading.Thread(
             target=finish_login,
             args=(pending, reg),
@@ -372,13 +375,15 @@ def begin():
         ).start()
 
 
-def cancel():
+def cancel(attempt):
     global pending
     with gate:
-        if pending is not None:
-            pending = None
-            with store.db() as s:
-                mail.workspace(s)["loginIssue"] = "cancelled"
+        if pending is None or pending != attempt:
+            return False
+        pending = None
+        with store.db() as s:
+            mail.workspace(s)["loginIssue"] = "cancelled"
+        return True
 
 
 def disconnect():

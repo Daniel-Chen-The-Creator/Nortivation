@@ -56,7 +56,7 @@ class Digest(GraphCase):
         self.clock.return_value += 1800
         self.poll(page())
         self.assertEqual(self.view()["daily"], summary)
-        self.call("read-brief")
+        self.call("read-brief", id=summary["id"])
         first = self.view()["daily"]
         self.assertTrue(first["read"])
         self.assertEqual(first["at"], summary["at"])
@@ -64,7 +64,11 @@ class Digest(GraphCase):
         self.assertFalse(self.view()["daily"])
         self.poll(page(), manual=False)
         self.assertFalse(self.view()["daily"]["read"])
-        self.client.post("/api/read", json={}).raise_for_status()
+        self.call("read-brief", 409, id=summary["id"])
+        self.client.post("/api/read", json={"brief": summary["id"]}).raise_for_status()
+        self.assertFalse(self.view()["daily"]["read"])
+        current = self.view()["daily"]["id"]
+        self.client.post("/api/read", json={"brief": current}).raise_for_status()
         self.assertTrue(self.view()["daily"]["read"])
 
     def test_no_digest_before_window_late_or_disabled_rebuild_no_repeat(self):

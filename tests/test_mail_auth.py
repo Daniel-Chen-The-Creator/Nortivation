@@ -103,7 +103,7 @@ class LoginCase(MailCase):
         return self.call("overview")
 
     def login(self):
-        self.call("connect", consent=True)
+        self.call("connect", consent=True, binding=self.view()["binding"])
         self.finish()
         return self.view()
 
@@ -258,11 +258,26 @@ class Consent(LoginCase):
         self.assertTrue(started.wait(2))
         self.assertTrue(self.view()["signingIn"])
         self.call("connect", 409, consent=True)
-        self.call("cancel")
+        attempt = self.view()["signInId"]
+        self.call("cancel", 409, id="0" * 24)
+        self.assertTrue(self.view()["signingIn"])
+        self.call("cancel", id=attempt)
+        self.call("cancel", 409, id=attempt)
         release.set()
         self.finish()
         self.assertFalse(self.view()["connected"])
         self.write.assert_not_called()
+
+    def test_old_consent_and_summary_dialogs_cannot_change_the_current_account(self):
+        old = self.login()
+        new = self.configure()
+        self.assertNotEqual(old["binding"], new["binding"])
+        for stale in (old["binding"], ""):
+            self.call("connect", 409, consent=True, binding=stale)
+            for enabled in (True, False):
+                self.call("summary-settings", 409, enabled=enabled, binding=stale)
+        self.assertEqual(self.view(), new)
+        self.issuer.acquire_token_interactive.assert_called_once()
 
     def test_protected_storage_unavailable_memory_only_until_restart(self):
         self.write.side_effect = PermissionError()

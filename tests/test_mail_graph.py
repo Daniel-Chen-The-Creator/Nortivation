@@ -548,13 +548,39 @@ class Isolation(GraphCase):
         self.poll(page(entry()), body())
         uid = self.item("Assignment")["id"]
         self.call("action", id=uid, action="add", week="2027-01-11")
-        self.call("clear")
+        self.call("clear", binding=self.view()["binding"])
         self.assertFalse(self.view()["items"])
         self.assertTrue(self.view()["paused"])
         self.assertEqual(len(self.state()["tasks"]), 1)
         with store.db() as s:
             self.assertFalse(s.outlook["messages"] or s.outlook.get("cursor"))
             self.assertNotIn("BA 1200", str(s.outlook))
+
+    def test_old_clear_confirmation_cannot_pause_or_erase_a_replacement_inbox(self):
+        from test_mail_auth import CLAIMS, GRANT, OTHER
+
+        self.connect()
+        old = self.poll(page(entry()), body())
+        grant = dict(GRANT, id_token_claims=dict(CLAIMS, tid=OTHER))
+        self.issuer.acquire_token_interactive.return_value = grant
+        self.issuer.acquire_token_silent_with_error.return_value = grant
+        self.connect()
+        current = self.poll(page(entry()), body())
+        self.assertNotEqual(old["binding"], current["binding"])
+        self.assertEqual(len(current["items"]), 2)
+        self.call("clear", 409, binding=old["binding"])
+        self.call("clear", 409)
+        self.assertEqual(self.view(), current)
+        self.assertFalse(current["paused"])
+        self.call("clear", binding=current["binding"])
+        self.assertFalse(self.view()["items"])
+        self.assertTrue(self.view()["paused"])
+
+    def test_clear_during_body_request_discards_late_page_and_pauses(self):
+        account = self.connect()
+        self.block_get(lambda: self.call("clear", binding=account["binding"]))
+        self.assertTrue(self.view()["paused"])
+        self.poll(expected="idle")
         self.poll(expected="idle", manual=False)
 
     def test_httpx_debug_and_info_never_log_a_graph_url(self):
@@ -605,7 +631,7 @@ class Recovery(GraphCase):
     def test_retry_after_survives_clear_and_resume_until_disconnect(self):
         self.connect()
         self.poll(error(503, headers={"Retry-After": "500"}), expected="unavailable")
-        self.call("clear")
+        self.call("clear", binding=self.view()["binding"])
         view = self.view()
         self.call("pause", binding=view["binding"], paused=False)
         self.poll(expected="idle")

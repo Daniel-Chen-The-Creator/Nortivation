@@ -23,6 +23,7 @@ from . import (
     chatgpt,
     coach,
     insights,
+    mail_digest,
     mail_sync,
     outlook,
     planner,
@@ -655,13 +656,17 @@ def update(id: str, action: Literal["done", "open", "delete"]):
     return True
 
 
+class ReadNotices(Model):
+    brief: str = Field(default="", max_length=24)
+
+
 @app.post("/api/read")
-def read():
+def read(data: ReadNotices | None = None):
     with db() as s:
         for a in s["alerts"]:
             a["read"] = True
-        if s.outlook.get("daily"):
-            s.outlook["daily"]["read"] = True
+        if data and data.brief:
+            mail_digest.mark_read(s.outlook, data.brief)
     return True
 
 

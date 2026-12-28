@@ -51,6 +51,19 @@ def refresh(s, stamp, *, synced=False):
     box["digests"] = {k: v for k, v in sent.items() if stamp - v < 3 * 86400}
 
 
+def identifier(box, summary):
+    slot = box.get("connection", {}).get("slot", "paste")
+    return mail.key(slot, summary["date"], summary["at"])
+
+
+def mark_read(box, uid):
+    summary = box.get("daily")
+    if not summary or not summary.get("groups") or uid != identifier(box, summary):
+        return False
+    summary["read"] = True
+    return True
+
+
 def visible(box, rows):
     summary = box.get("daily")
     if not summary or not summary.get("groups"):
@@ -60,4 +73,6 @@ def visible(box, rows):
         name: [uid for uid in ids if uid in available]
         for name, ids in summary["groups"].items()
     }
-    return dict(summary, groups=groups) if any(groups.values()) else None
+    if any(groups.values()):
+        return dict(summary, id=identifier(box, summary), groups=groups)
+    return None

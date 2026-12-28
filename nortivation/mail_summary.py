@@ -8,7 +8,7 @@ import time
 from fastapi import HTTPException
 from pydantic import Field, StrictBool
 
-from . import chatgpt, mail_sync, planner, store
+from . import chatgpt, planner, store
 from . import mail_auth as auth
 from . import mail_extract as extract
 from . import mail_store as mail
@@ -68,9 +68,9 @@ def enabled(s):
 def toggle(data):
     with store.db() as s:
         box = mail.workspace(s)
+        if data.binding != mail.binding(box) or auth.pending:
+            raise HTTPException(409, "Outlook changed. Check Settings again.")
         if data.enabled:
-            if data.binding != mail_sync.binding(box) or auth.pending:
-                raise HTTPException(409, "Outlook changed. Check Settings again.")
             chatgpt.require(s, s.get("aiSession"))
             box["aiEnabled"] = dict(owner=preference(s), nonce=secrets.token_hex(12))
         else:
