@@ -9,6 +9,7 @@ import msal
 from test_mail_extract import RULE, SENT
 from test_mail_workflow import MailCase
 
+from desktop.registration import write_registration
 from nortivation import mail_auth as auth
 from nortivation import mail_store as mail
 from nortivation import mail_vault as vault
@@ -119,6 +120,41 @@ class LoginCase(MailCase):
 
 
 class Consent(LoginCase):
+    def test_publisher_preset_is_public_only_and_can_be_disabled_or_replaced(self):
+        env = dict(
+            NORTIVATION_BUILD_OUTLOOK_CLIENT_ID=CLIENT,
+            NORTIVATION_BUILD_OUTLOOK_PERSONAL="1",
+            NORTIVATION_OUTLOOK_CLIENT_ID=OTHER,
+            CLIENT_SECRET="must never be included",
+        )
+        path = write_registration(self.home, env)
+        self.assertEqual(
+            json.loads(path.read_text()), dict(client=CLIENT, personal=True)
+        )
+        with patch.object(auth, "__file__", str(self.home / "mail_auth.py")):
+            self.assertIsNone(auth.bundled_registration())
+            with patch.object(auth.sys, "frozen", True, create=True):
+                preset = auth.bundled_registration()
+                self.assertEqual(preset, auth.Registration(CLIENT, True))
+                path.write_text('{"client":"wrong","personal":true}')
+                self.assertIsNone(auth.bundled_registration())
+                write_registration(self.home, {})
+                self.assertIsNone(auth.bundled_registration())
+        with patch.object(auth, "BUNDLED", preset):
+            os.environ.pop("NORTIVATION_OUTLOOK_CLIENT_ID")
+            self.assertEqual(auth.registration(), preset)
+            self.assertTrue(self.view()["personal"])
+            os.environ["NORTIVATION_OUTLOOK_CLIENT_ID"] = ""
+            self.assertFalse(self.view()["configured"])
+            os.environ["NORTIVATION_OUTLOOK_CLIENT_ID"] = OTHER
+            self.assertEqual(auth.registration(), auth.Registration(OTHER, False))
+        self.ctor.assert_not_called()
+        for value in ("invalid", "00000000-0000-0000-0000-000000000000", ""):
+            with self.assertRaises(ValueError):
+                write_registration(
+                    self.home, dict(env, NORTIVATION_BUILD_OUTLOOK_CLIENT_ID=value)
+                )
+
     def test_zero_calls_on_read_paste_invalid_input_or_no_client(self):
         self.paste()
         self.call("connect", 422, consent=False)

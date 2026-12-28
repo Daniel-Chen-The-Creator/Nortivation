@@ -1,11 +1,14 @@
 """Interactive login is explicit. Background work can only renew the bound account."""
 
+import json
 import logging
 import os
 import re
 import secrets
+import sys
 import threading
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import msal
 from requests.exceptions import RequestException
@@ -51,8 +54,35 @@ class Registration:
         )
 
 
+def bundled_registration():
+    """Never discover a registration in the working directory or user profile."""
+    if not getattr(sys, "frozen", False):
+        return None
+    try:
+        path = Path(__file__).with_name("outlook-registration.json")
+        if path.stat().st_size > 256:
+            return None
+        value = json.loads(path.read_text(encoding="ascii"))
+        if not isinstance(value, dict) or set(value) != {"client", "personal"}:
+            return None
+        client = value["client"]
+        if not isinstance(client, str) or not isinstance(value["personal"], bool):
+            return None
+        if GUID.fullmatch(client) and client.strip("0-"):
+            return Registration(client.lower(), value["personal"])
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+BUNDLED = bundled_registration()
+
+
 def registration():
-    client = os.getenv("NORTIVATION_OUTLOOK_CLIENT_ID", "").strip().lower()
+    value = os.getenv("NORTIVATION_OUTLOOK_CLIENT_ID")
+    if value is None:
+        return BUNDLED
+    client = value.strip().lower()
     if not GUID.fullmatch(client) or not client.strip("0-"):
         return None
     return Registration(client, os.getenv("NORTIVATION_OUTLOOK_PERSONAL") == "1")

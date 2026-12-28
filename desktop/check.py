@@ -148,6 +148,11 @@ def check(path, home):
         assert request("/api/coach")["picks"] == []
         inbox = request("/api/outlook/overview", {})
         assert not inbox["connected"] and not inbox["items"]
+        if os.environ.get("NORTIVATION_BUILD_OUTLOOK_CLIENT_ID"):
+            assert inbox["configured"]
+            assert inbox["personal"] == (
+                os.environ.get("NORTIVATION_BUILD_OUTLOOK_PERSONAL") == "1"
+            )
         (suggestion,) = request(
             "/api/outlook/paste",
             dict(

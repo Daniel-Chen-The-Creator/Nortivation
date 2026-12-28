@@ -15,6 +15,7 @@ from pathlib import Path
 import resvg_py
 from launcher import VERSION
 from PIL import Image
+from registration import write_registration
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build" / "desktop"
@@ -84,6 +85,7 @@ def notices():
 
 def freeze():
     BUILD.mkdir(parents=True, exist_ok=True)
+    registration = write_registration(BUILD, os.environ)
     RELEASE.mkdir(exist_ok=True)
     assets()
     notices()
@@ -166,6 +168,7 @@ def freeze():
         (ROOT / "LICENSE", "."),
         (BUILD / "desktop-icon.png", "."),
         (BUILD / "ThirdPartyNotices.txt", "."),
+        (registration, "nortivation"),
         *(
             (ROOT / "nortivation/web" / name, "nortivation/web")
             for name in [
@@ -190,13 +193,18 @@ def freeze():
     run(*args, ROOT / "desktop/launcher.py")
     private = {".env", "planner.sqlite3", "credentials.json", "token.json"}
     for p in DIST.rglob("*"):
-        if p.name.lower() in private or p.suffix.lower() in {
-            ".db",
-            ".sqlite",
-            ".sqlite3",
-            ".ics",
-            ".pdf",
-        }:
+        if (
+            p.name.lower().startswith((".env.", ".outlook-", "chatgpt-"))
+            or p.name.lower() in private
+            or p.suffix.lower()
+            in {
+                ".db",
+                ".sqlite",
+                ".sqlite3",
+                ".ics",
+                ".pdf",
+            }
+        ):
             raise RuntimeError(f"Unexpected file in distribution: {p.name}")
 
 
