@@ -256,14 +256,17 @@ def overview():
         now = stamp()
         mail.purge(box, now)
         mail_digest.refresh(s, now)
-        rows = mail.listed(s)
-        return dict(
-            items=rows,
-            review=sum(r["state"] in ("review", "conflict") for r in rows),
-            daily=mail_digest.visible(box, rows),
-            aiEnabled=mail_summary.enabled(s),
-            **connection_view(s, box),
-        )
+        status = connection_view(s, box)
+        ai_enabled = mail_summary.enabled(s)
+    # Rendering a large review list must not delay task and timer writes.
+    rows = mail.listed(s)
+    return dict(
+        items=rows,
+        review=sum(r["state"] in ("review", "conflict") for r in rows),
+        daily=mail_digest.visible(box, rows),
+        aiEnabled=ai_enabled,
+        **status,
+    )
 
 
 @router.post("/summary-settings")

@@ -100,8 +100,9 @@ class Job:
         self.messages = box["messages"].copy()
         self.secret = None
 
-    def current(self, s):
-        box = mail.workspace(s)
+    def current(self, s, box=None):
+        if box is None:
+            box = mail.workspace(s)
         if (
             self.cancelled
             or (self.stop and self.stop.is_set())
@@ -119,8 +120,7 @@ class Job:
         return box
 
     def check(self):
-        with store.db() as s:
-            self.current(s)
+        self.current(*store.outlook_guard())
 
     def authorize(self, force):
         with auth.gate:

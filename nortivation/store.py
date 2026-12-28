@@ -86,6 +86,41 @@ class Snapshot(dict):
         return True
 
 
+def outlook_guard():
+    """Read committed connection and timetable state before a Graph request.
+
+    The two rows belong to a single SQLite snapshot. Do not reserve a write
+    lock or reserialize the task list and mail evidence for each message.
+    """
+    con = sqlite3.connect(HOME / "planner.sqlite3", timeout=10)
+    tables = " FROM planner p JOIN outlook_workspace m ON p.id=m.id WHERE p.id=1"
+    try:
+        try:
+            plan, box = con.execute(
+                "SELECT json_extract(p.data,'$.term','$.zone'),"
+                "json_extract(m.data,'$.connection','$.generation','$.paused','$.rules')"
+                + tables
+            ).fetchone()
+        except sqlite3.OperationalError as exc:
+            if "no such function: json_extract" not in str(exc):
+                raise
+            # System Python may still use a SQLite build without JSON1.
+            plan, box = con.execute("SELECT p.data,m.data" + tables).fetchone()
+            return json.loads(plan), json.loads(box)
+    finally:
+        con.close()
+    return (
+        dict(zip(("term", "zone"), json.loads(plan), strict=True)),
+        dict(
+            zip(
+                ("connection", "generation", "paused", "rules"),
+                json.loads(box),
+                strict=True,
+            )
+        ),
+    )
+
+
 @contextmanager
 def db():
     con = sqlite3.connect(HOME / "planner.sqlite3", timeout=10)

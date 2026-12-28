@@ -264,6 +264,37 @@ class Review(MailCase):
 
 
 class Matching(MailCase):
+    def test_large_review_indexes_active_courses_once_and_respects_ambiguity(self):
+        self.canvas(
+            *(
+                assignment(id=f"canvas-8-{i}", title=f"Exercise {i}")
+                for i in range(100)
+            ),
+            assignment(id="canvas-8-101", title="Exercise 2"),
+        )
+        with store.db() as s:
+            rows = mail_extract.extract(
+                TWO, "", RULE, SENT, winter(), ZONE, trusted=True
+            )
+            mail_store.record(
+                s,
+                [dict(rows[-1], title=f"Exercise {i}") for i in range(100)],
+                scope="account",
+                message="test",
+                stamp=SENT,
+            )
+        with patch.object(
+            mail_store.updates,
+            "timetable_courses",
+            wraps=mail_store.updates.timetable_courses,
+        ) as courses:
+            view = self.call("overview")
+        # Once for the morning digest and once for the review view.
+        self.assertLessEqual(courses.call_count, 2)
+        self.assertEqual(view["review"], 99)
+        row = next(x for x in view["items"] if x["title"] == "Exercise 2")
+        self.assertFalse(row["canvasId"])
+
     def test_07_canvas_first_conflict_then_keep_canonical_task(self):
         original = assignment()
         self.canvas(original)

@@ -39,7 +39,7 @@ def active_rules(box):
 
 def normal(text):
     text = extract.SECTION.sub("", text)
-    return " ".join(re.findall(r"[a-z]+|\d+", text.casefold()))
+    return " ".join(re.findall(r"[^\W\d_]+|\d+", text.casefold()))
 
 
 def item_key(scope, term, row):
@@ -196,58 +196,64 @@ def purge(box, now):
             del box["messages"][uid]
 
 
-def canvas_match(s, row):
-    """Require a compatible offering and section even for a canonical assignment."""
-    if row["kind"] != "Assignment" or not row["course"]:
-        return None
-    term = s.get("term")
-    ids = (
-        {c["id"] for c in updates.timetable_courses(s)}
-        if term and term["meetings"]
-        else None
-    )
-    section = extract.sections(row["section"])
-    matches = []
-    for task in s["tasks"].values():
-        if task["source"] != "Canvas" or not updates.same_course(
-            row["course"], task["course"]
-        ):
-            continue
-        cid = re.match(r"canvas-(\d+)-", task["id"])
-        if ids is not None and (not cid or int(cid[1]) not in ids):
-            continue
-        canonical = task.get("canvasTitle", task["title"])
-        target = extract.sections(canonical + " " + task["course"])
-        if target and section and target.isdisjoint(section):
-            continue
-        remote = task.get("canvasDue", task.get("due"))
-        if (
-            term
-            and remote
-            and not term["start"]
-            <= datetime.fromtimestamp(remote, ZoneInfo(s["zone"])).date().isoformat()
-            <= term["end"]
-        ):
-            continue
+class CanvasIndex:
+    """One read-only lookup per snapshot, scoped to active Canvas offerings."""
+
+    def __init__(self, s):
+        self.term = offering(s)
+        self.zone = ZoneInfo(s["zone"])
+        term = s.get("term")
+        ids = (
+            {c["id"] for c in updates.timetable_courses(s)}
+            if term and term["meetings"]
+            else None
+        )
+        self.by_id = {}
+        self.by_title = {}
+        for task in s["tasks"].values():
+            if task["source"] != "Canvas":
+                continue
+            cid = re.match(r"canvas-(\d+)-", task["id"])
+            if ids is not None and (not cid or int(cid[1]) not in ids):
+                continue
+            remote = task.get("canvasDue", task.get("due"))
+            day = self.day(remote)
+            if term and day and not term["start"] <= day <= term["end"]:
+                continue
+            self.by_id[task["id"]] = task
+            title = normal(task.get("canvasTitle", task["title"]))
+            if day and title:
+                self.by_title.setdefault((title, day), []).append(task)
+
+    def day(self, stamp):
+        return (
+            datetime.fromtimestamp(stamp, self.zone).date().isoformat() if stamp else ""
+        )
+
+    def find(self, row):
+        if row["kind"] != "Assignment" or not row["course"]:
+            return None
+        section = extract.sections(row["section"])
         if row["canvas"]:
-            if task["id"] == row["canvas"]:
-                return task
-            continue
-        # A title alone never merges exercises from different days.
-        if not remote or not row["due"] or not normal(row["title"]):
-            continue
-        zone = ZoneInfo(s["zone"])
-        if (
-            datetime.fromtimestamp(remote, zone).date()
-            != datetime.fromtimestamp(row["due"], zone).date()
-        ):
-            continue
-        if normal(canonical) == normal(row["title"]):
-            matches.append(task)
-    return matches[0] if len(matches) == 1 else None
+            task = self.by_id.get(row["canvas"])
+            candidates = [task] if task else []
+        else:
+            # An exact title is insufficient without a matching deadline date.
+            candidates = self.by_title.get(
+                (normal(row["title"]), self.day(row["due"])), []
+            )
+        matches = []
+        for task in candidates:
+            if not updates.same_course(row["course"], task["course"]):
+                continue
+            canonical = task.get("canvasTitle", task["title"])
+            target = extract.sections(canonical + " " + task["course"])
+            if not (target and section and target.isdisjoint(section)):
+                matches.append(task)
+        return matches[0] if len(matches) == 1 else None
 
 
-def for_school(s, item):
+def for_school(s, item, index):
     # Once an assignment has been adopted, the binding is to this Canvas account.
     # An identical course and task ID on a different account is a separate task.
     school = workspace(s).get("schools", {}).get(item["id"])
@@ -256,7 +262,7 @@ def for_school(s, item):
     chosen = s["tasks"].get(item["task"])
     if chosen and chosen["source"] == "Canvas" and school:
         return chosen
-    return canvas_match(s, item["data"])
+    return index.find(item["data"])
 
 
 def bind_school(s, item):
@@ -270,11 +276,12 @@ def signature(item, match):
     )
 
 
-def resolve(s, item):
+def resolve(s, item, index=None):
     """Re-evaluate provenance on access, including a later Canvas sync."""
+    index = index or CanvasIndex(s)
     row = item["data"].copy()
-    current = item["term"] == offering(s)
-    match = for_school(s, item) if current else None
+    current = item["term"] == index.term
+    match = for_school(s, item, index) if current else None
     edit = item.get("edit")
     approved = (
         edit
@@ -287,7 +294,7 @@ def resolve(s, item):
                 == match.get("canvasDue", match.get("due"))
             )
         )
-        and edit["term"] == offering(s)
+        and edit["term"] == index.term
     )
     if approved:
         row.update(edit["fields"])
@@ -328,7 +335,7 @@ def resolve(s, item):
         version=key(
             signature(item, match),
             item.get("edit"),
-            offering(s),
+            index.term,
             status,
             task["id"] if task else "",
             task.get("due") if task else None,
@@ -344,9 +351,12 @@ def resolve(s, item):
 
 
 def listed(s):
+    if not workspace(s)["items"]:
+        return []
     result = []
+    index = CanvasIndex(s)
     for item in workspace(s)["items"].values():
-        row = resolve(s, item)
+        row = resolve(s, item, index)
         result.append(
             {
                 k: row[k]
@@ -449,13 +459,14 @@ def reconcile_picks(s, old, source_changed):
     if not hasattr(s, "outlook"):
         return
     preserve_picks(s, old, different=source_changed)
-    if not s.outlook:
+    if not s.outlook or not s.outlook.get("items"):
         return
+    index = CanvasIndex(s)
     for item in workspace(s)["items"].values():
         task = s["tasks"].get(item["task"])
-        if not task or task["source"] != "local" or item["term"] != offering(s):
+        if not task or task["source"] != "local" or item["term"] != index.term:
             continue
-        match = for_school(s, item)
+        match = for_school(s, item, index)
         if not match or match.get("mailPicked"):
             continue
         for name in ("estimatedHours", "weight", "priority", "block"):

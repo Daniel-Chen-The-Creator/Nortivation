@@ -113,6 +113,20 @@ class GraphCase(LoginCase):
 
 
 class Reading(GraphCase):
+    def test_guard_only_reads_and_rechecks_committed_changes(self):
+        self.connect()
+        with store.db() as s:
+            job = sync.Job(s, s.outlook, NOW, None)
+            s.outlook["generation"] += 1
+            job.check()  # a simultaneous writer has not committed yet
+        with self.assertRaises(sync.Stopped):
+            job.check()
+        with store.db() as s:
+            job = sync.Job(s, s.outlook, NOW, None)
+            s["term"]["meetings"][0]["room"] = "SS 203"
+        with self.assertRaises(sync.Stopped):
+            job.check()
+
     def test_consent_no_metadata_until_rules_and_no_body_until_match(self):
         self.poll(expected="idle")
         self.login()
