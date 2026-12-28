@@ -130,9 +130,9 @@ Open a synced task to see the submission state reported by Canvas. Missing data 
 
 Only the author testing their own account on `https://q.utoronto.ca` should enable this. Everyone else can use a school-approved OAuth connection or the private feed. See [security boundaries](SECURITY.md#quercus-developer-testing).
 
-1. Check **Settings → Quercus / Canvas → Running the…**. Only one server can use port 8765. Choose **Quit** in the desktop controller, stop a source server with Control+C, or stop your previously installed login job. Refreshing a browser tab leaves the server running.
+1. Check **Settings → Quercus / Canvas → Running the…**. Only one server can use port 8765. Choose **Quit** in the desktop controller, stop a source server with Control+C, or run `python3 mac_background.py remove` in the old project if you installed its login job. Refreshing a browser tab leaves the server running.
 2. For persistent personal testing, put the single non-secret line `NORTIVATION_QUERCUS_DEV=1` in your own `~/.nortivation/.env` on the Mac. Keep the directory private and the file owner-only (mode 600). Leave tokens in Keychain. Review any explicit shell or project setting, including the legacy flag. A source launch with neither flag and the default profile can resume only the existing remembered account. New credentials need the explicitly enabled launch configuration.
-3. Reopen the installed app from Applications, confirm the running mode, and check **Last successful sync** advances. Unlock Keychain before **Sync now** if prompted. A temporary session ends at restart. Replace expired or rejected credentials in your original test setup. HTTP 403 needs a permissions check. For 429 or offline errors, wait for the retry. Prior tasks stay available. To opt out, remove both flags from all launch settings or explicitly set the flag to 0 and restart. Disconnecting removes cached Canvas tasks.
+3. Reopen the installed app from Applications, confirm the running mode, and check **Last successful sync** advances. Unlock Keychain before **Sync now** if prompted. A temporary session ends at restart. Replace expired or rejected credentials in your original test setup. HTTP 403 needs a permissions check. For 429 or offline errors, wait for the retry. Prior tasks stay available. To opt out, remove both flags from all launch settings or explicitly set the flag to 0 and restart. Disconnecting removes cached Canvas tasks. Adopted course-mail tasks keep their local history.
 
 ## Course updates on your calendar
 
@@ -151,6 +151,19 @@ Local English rules look for dates, weekdays, week numbers and class labels such
 - `url:GET|/api/v1/courses/:course_id/modules`
 - `url:GET|/api/v1/courses/:course_id/modules/:module_id/items`
 - `url:GET|/api/v1/courses/:course_id/pages`
+
+## Outlook course mail
+
+In builds with **Settings → Outlook · Course mail**, choose **Paste a course email** for local review without a Microsoft registration, a school connection or AI. Enter the course, section and original sent time. Paste only the new text. Choose **Find items** and check each suggestion. A dated task can be reviewed before a timetable is available.
+
+For a configured desktop client, choose **Connect Outlook → Continue with Microsoft**. Read the permission screen first. Delegated `Mail.Read` covers your mailbox. Nortivation applies filters locally. In **Manage sources**, confirm exact sender addresses, courses, optional sections and the last 1, 7 or 30 days of Inbox items. The default is seven days. Optionally add separate **Opportunities** senders and keywords. School consent policies apply. See the [publisher setup and connection guide](docs/outlook.md).
+
+- Check the last successful sync in Settings. The app polls about every five minutes while open and awake. **Pause** persists across restarts. **Resume** catches up. The optional morning brief appears in Notifications once per account during the campus morning window after a successful check.
+- Open a dated class badge or use **Notifications → Review** to compare short evidence and any conflicting dates. The original timetable stays intact. **Open in Outlook** uses a validated Microsoft link when available.
+- Below **Study plan**, choose **Add to this week** in **Study suggestions**. Only selected work enters **My tasks** and the weekly focus pickers. The × removes that week's selection and preserves the task, deadline and timer history. For conflicting Quercus deadlines, choose the source explicitly.
+- **Privacy & access** lets you clear saved details, disconnect or opt in to a one-item ChatGPT summary with a masked preview and separate confirmation. No automatic forwarding or mailbox changes. Keep your profile and backups private. See [Outlook data handling](SECURITY.md#outlook-course-mail).
+
+Use the desktop or source app on the computer running the planner. Its loopback address is local to that computer. A narrow browser view does not give a phone access to the service.
 
 ## How alerts work
 
@@ -239,6 +252,9 @@ Tests use a synthetic PDF, a temporary database and mock integrations. No live a
 | `nortivation/store.py` | SQLite transactions, sync reconciliation and notification queue |
 | `nortivation/updates.py` | Course material sync and local timetable matching |
 | `nortivation/connections.py` | Canvas, Gmail and iCalendar adapters |
+| `nortivation/startup.py` and `retry.py` | Launch-specific settings and server retry deadlines |
+| `nortivation/outlook.py` and `mail_*.py` | Local review, MSAL, protected storage, Graph delta, extraction and opt-in summaries |
+| `nortivation/tasks.py` | Transactional task edits and weekly choices |
 | `nortivation/planner.py` | Local scheduling, numbered prompts and optional Codex invocation |
 | `nortivation/web/` | Browser interface, icons, vector illustration and self-hosted font |
 
@@ -254,7 +270,7 @@ On an **Intel Mac** building from source, install the Xcode Command Line Tools, 
 OPENSSL_DIR="$(brew --prefix openssl@3)" OPENSSL_STATIC=1 python -m pip install --no-cache-dir --no-binary cryptography cryptography
 ```
 
-For all platforms run these commands from the project root.
+For a configured Outlook build, set the [public application settings](docs/outlook.md#select-the-registration-for-a-build-or-one-computer) in the build environment. The default build offers local paste and a setup guide. Run these commands from the project root on a disposable machine.
 
 ```sh
 python -m pip install -r desktop/requirements.txt

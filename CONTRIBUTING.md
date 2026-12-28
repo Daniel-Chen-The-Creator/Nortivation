@@ -11,3 +11,27 @@ Before submitting, try these workflows with a throwaway `NORTIVATION_HOME` and n
 3. Add a task due tomorrow, reload and check for one reminder. Time it, reload, pause and resume. Check the history, then complete, reopen and edit the task.
 4. Check the study prompt for numbered tasks only. Exercise error handling with an invalid PDF.
 5. Review staged files for credentials, private links, personal schedules, screenshots and databases. Use synthetic data in issues and tests.
+
+## Reproduce the Outlook and Quercus checks
+
+Use a clean source checkout without a private `.env` and a disposable OS profile. Keep personal credentials, feeds and API settings out of the environment. Install `requirements-dev.txt`, Ruff and Playwright into an isolated virtual environment. Use a local Chromium installation or run `python -m playwright install chromium` before going offline. The optional `CHROMIUM` variable accepts its executable path.
+
+On macOS or Linux, run the following in a shell with the environment activated. The test directory is separate from your usual profile. On Windows use an isolated CI worker for installer checks. A Windows installer test can uninstall an existing copy.
+
+```sh
+test_home="$(mktemp -d)"
+export HOME="$test_home"
+export NORTIVATION_HOME="$test_home/profile"
+python -m unittest discover -s tests -v
+ruff check .
+ruff format --check .
+for module in nortivation/web/*.js
+do
+  node --input-type=module --check < "$module" || exit 1
+done
+python checks/browser.py
+```
+
+The browser check requires a free local port 8765. Quit any earlier copy normally. The check creates disposable planners, blocks nonlocal browser requests and uses synthetic fixtures for MSAL, Graph, account storage and ChatGPT. It exercises a real local server at 1280 and 390 pixels, including a restart. Set `BROWSER_SHOTS` to an empty temporary directory only for this synthetic run. Keep screenshots and profiles out of the repository. Narrow viewport checks do not validate an iOS or Android app.
+
+For native installers use [the desktop guide](README.md#build-and-verify-the-installers) and an isolated runner for each target. The build accepts only explicit public [Outlook build settings](docs/outlook.md#select-the-registration-for-a-build-or-one-computer). The smoke check never initiates sign-in. Keep publication and updater commands out of verification runs.
