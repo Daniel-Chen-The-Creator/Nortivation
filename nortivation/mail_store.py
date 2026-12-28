@@ -278,6 +278,10 @@ def remove_message(box, message, *, keep=(), index=None):
     box["messages"].pop(message, None)
 
 
+def local_scope(scope):
+    return scope == "paste" or scope.startswith("folder:")
+
+
 def clear_sources(s, *, include_paste=False, forget_ignored=False):
     box = workspace(s)
     # A retry deadline belongs to the account, independent of the local rules.
@@ -289,14 +293,14 @@ def clear_sources(s, *, include_paste=False, forget_ignored=False):
         for name in ("retry", "notBefore", "attempts", "syncIssue"):
             box.pop(name, None)
     for uid, item in list(box["items"].items()):
-        if include_paste or item["scope"] != "paste":
+        if include_paste or not local_scope(item["scope"]):
             del box["items"][uid]
     box["messages"] = {}
     if forget_ignored:
         box["ignored"] = {
             uid: v
             for uid, v in box["ignored"].items()
-            if not include_paste and v["scope"] == "paste"
+            if not include_paste and local_scope(v["scope"])
         }
     for name in (
         "cursor",
@@ -517,7 +521,13 @@ def resolve(s, item, index=None):
             (task["title"], task["course"]) if task else None,
         ),
         state=status,
-        provider="Paste" if item["scope"] == "paste" else "Outlook",
+        provider=(
+            "Paste"
+            if item["scope"] == "paste"
+            else "OneDrive"
+            if item["scope"].startswith("folder:")
+            else "Outlook"
+        ),
         task=task["id"] if task else "",
         canvasId=match["id"] if match else "",
         canvasDue=remote,
