@@ -495,3 +495,85 @@ class Provenance(MailCase):
         self.assertEqual(
             self.state()["tasks"]["canvas-8-11"]["due"], epoch("2027-01-15T16:00")
         )
+
+
+class Revisions(MailCase):
+    def test_forward_extension_and_link_followup_preserve_the_adopted_task(self):
+        self.canvas(assignment(due="2027-01-15T17:00"))
+        (uid,) = self.record("Problem Set 2 due Jan 15 at 5 pm.", message="original")
+        tid = self.call("action", id=uid, action="add", week="2027-01-11")["task"]
+        msg = "Problem Set 2 extended from Jan 15 to Jan 22 at 6 pm."
+        for text, name, dt in [
+            (msg, "update", 3600),
+            (msg, "update", 3600),
+            (
+                "Problem Set 2 is now due Jan 22 at 6 pm. " + assignment()["url"],
+                "link",
+                4000,
+            ),
+        ]:
+            self.assertEqual(self.record(text, message=name, sent=SENT + dt), [uid])
+        result = self.call("detail", id=uid)
+        self.assertEqual(result["state"], "conflict")
+        self.assertEqual(result["task"], tid)
+        self.assertEqual(result["due"], epoch("2027-01-22T18:00"))
+        self.assertEqual(len(result["evidence"]), 3)
+        self.assertEqual(self.state()["tasks"][tid]["due"], epoch("2027-01-15T17:00"))
+        self.call("action", id=uid, action="confirm", choice="local")
+        self.assertEqual(self.state()["tasks"][tid]["due"], epoch("2027-01-22T18:00"))
+        self.assertEqual(self.state()["taskWeeks"][tid], ["2027-01-11"])
+
+    def test_reverse_extension_matches_old_canvas_day_and_retracts_newest(self):
+        self.canvas(assignment(due="2027-01-15T17:00"))
+        (uid,) = self.record(
+            "Problem Set 2 extended from Jan 15 to Jan 22 at 6 pm.",
+            message="update",
+            sent=SENT + 30,
+        )
+        self.assertEqual(self.call("detail", id=uid)["canvasId"], "canvas-8-11")
+        for i in range(2):
+            self.assertEqual(
+                self.record("Problem Set 2 due Jan 15 at 5 pm.", message="old"), [uid]
+            )
+        result = self.call("detail", id=uid)
+        self.assertEqual(result["state"], "conflict")
+        self.assertEqual(result["day"], "2027-01-22")
+        self.assertEqual(len(result["evidence"]), 2)
+        with store.db() as s:
+            mail_store.remove_message(s.outlook, "update")
+        result = self.call("detail", id=uid)
+        self.assertEqual(result["day"], "2027-01-15")
+        self.assertFalse(result["prior"])
+        self.assertEqual(result["state"], "review")
+        self.assertEqual(len(result["evidence"]), 1)
+
+    def test_never_collapse_recurring_work_or_two_different_canonical_links(self):
+        for i, text in enumerate(
+            [
+                "Problem Set 2 due Jan 15 at 5 pm. " + assignment()["url"],
+                "Problem Set 2 due Jan 15 at 5 pm. https://q.utoronto.ca/courses/8/assignments/12",
+                "Problem Set 2 due Jan 22 at 5 pm.",
+                "Problem Set 2 due Jan 15 at 5 pm.",
+            ]
+        ):
+            self.record(text, message=str(i))
+        self.assertEqual(len(self.call("overview")["items"]), 4)
+        self.assertNotEqual(
+            mail_store.normal("本周作业"), mail_store.normal("预习作业")
+        )
+
+    def test_unlinked_followup_uses_canonical_link_even_across_canvas_titles(self):
+        self.canvas(assignment(title="PS2"))
+        (uid,) = self.record(
+            "Problem Set 2 due Jan 15 at 5 pm. " + assignment()["url"], message="old"
+        )
+        self.assertEqual(
+            self.record(
+                "Problem Set 2 due Jan 15 at 6 pm.", message="new", sent=SENT + 60
+            ),
+            [uid],
+        )
+        row = self.call("detail", id=uid)
+        self.assertEqual(row["canvasId"], "canvas-8-11")
+        self.assertEqual(row["state"], "conflict")
+        self.assertEqual(row["due"], epoch("2027-01-15T18:00"))

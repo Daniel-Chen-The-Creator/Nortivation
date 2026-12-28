@@ -377,6 +377,60 @@ def check_connected(page):
     )
 
 
+def check_extension(page):
+    # The planner has an offline Canvas fixture, with no actual school grant.
+    def show_roster(route):
+        response = route.fetch()
+        state = response.json()
+        state.update(
+            canvas=True,
+            courseUpdates={"courseIds": [8], "on": False, "markers": [], "issues": []},
+        )
+        route.fulfill(response=response, json=state)
+
+    api(
+        page,
+        "outlook/paste",
+        dict(
+            course="ABC123",
+            sent="2027-01-11T09:00",
+            body="Problem Set 3 extended from Jan 29 to Feb 5 at 5 pm.",
+        ),
+    )
+    page.route("**/api/state", show_roster)
+    page.reload()
+    advance = page.locator(".pager [data-act=next]:visible").first
+    advance.click()
+    advance.click()
+    suggestions = page.locator("#suggestedTasks")
+    for move in (False, True):
+        if move:
+            advance.click()
+        expect(suggestions.locator(".pickChip")).to_have_count(1)
+        expect(suggestions).to_contain_text("Quercus + Pasted email")
+        expect(suggestions).to_contain_text("Conflict")
+        expect(
+            suggestions.locator("[data-act=pickWeek], [data-act=mail-add]")
+        ).to_have_count(0)
+    suggestions.locator(".pickOpen").click()
+    expect(page.locator(".mailFacts")).to_contain_text("2027-01-29 16:00")
+    expect(page.locator(".mailFacts")).to_contain_text("2027-02-05 17:00")
+    capture(page, "conflict")
+    page.locator("#mailEdit [name=choice]").select_option("local")
+    page.locator("#mailEdit .primary").click()
+    expect(page.locator("dialog .mailTag")).to_have_text("Confirmed")
+    page.locator("dialog [data-act=mail-add]").click()
+    expect(page.locator("#myWeekTasks .mine")).to_have_count(1)
+    expect(page.locator("#myWeekTasks")).to_contain_text("Problem Set 3")
+    expect(page.locator("#focusTask option")).to_have_count(2)
+    page.unroute("**/api/state", show_roster)
+    print(
+        "Verified competing weeks and explicit deadline at",
+        page.viewport_size["width"],
+        flush=True,
+    )
+
+
 def main():
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         browser = pw.chromium.launch(
@@ -409,6 +463,7 @@ def main():
             mock.mkdir()
             with running(mock, outlook=True):
                 check_connected(page)
+                check_extension(page)
             page.close()
             print("Verified restart and timer history at", width, flush=True)
         browser.close()

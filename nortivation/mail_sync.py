@@ -166,20 +166,22 @@ class Job:
         stamp = clock()
         with store.db() as s:
             box = self.current(s)
+            index = mail.EvidenceIndex(s, self.profile["scope"]) if changes else None
             for message, detail in changes:
                 if detail is None:
-                    mail.remove_message(box, message)
+                    mail.remove_message(box, message, index=index)
                     continue
                 ids = mail.record(
                     s,
                     scope=self.profile["scope"],
                     message=message,
                     stamp=stamp,
+                    index=index,
                     **detail,
                 )
                 # A changed message may have withdrawn only one of several events.
                 if message in box["messages"]:
-                    mail.remove_message(box, message, keep=ids)
+                    mail.remove_message(box, message, keep=ids, index=index)
                 box["messages"][message] = graph.metadata(detail, stamp)
             if final:
                 for k in (

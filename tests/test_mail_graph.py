@@ -566,3 +566,22 @@ class Isolation(GraphCase):
     def test_late_body_after_shutdown_does_not_write(self):
         self.connect()
         self.block_get(sync.shutdown)
+
+
+class MessageEdit(GraphCase):
+    def test_same_immutable_message_revised_date_does_not_drop_saved_proof(self):
+        self.connect()
+        view = self.poll(page(entry()), body("Problem Set 2 due Jan 15 at 5 pm."))
+        uid = view["items"][0]["id"]
+        tid = self.call("action", id=uid, action="add", week="2027-01-11")["task"]
+        view = self.poll(
+            page(entry(changeKey="two", lastModifiedDateTime=utc(SENT + 60))),
+            body("Problem Set 2 due Jan 22 at 3 pm."),
+        )
+        self.assertEqual([item["id"] for item in view["items"]], [uid])
+        row = self.detail("Assignment")
+        self.assertEqual(row["state"], "conflict")
+        self.assertEqual(row["day"], "2027-01-22")
+        self.assertEqual(len(row["evidence"]), 2)
+        self.assertEqual(row["task"], tid)
+        self.assertEqual(self.state()["tasks"][tid]["due"], epoch("2027-01-15T17:00"))

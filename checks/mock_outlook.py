@@ -20,6 +20,7 @@ def main():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
     from test_mail_auth import ACCOUNT, CLIENT, GRANT
     from test_mail_graph import DELTA, NOW, body, entry, page
+    from test_mail_workflow import Rows, assignment
 
     from nortivation import (
         chatgpt,
@@ -41,7 +42,12 @@ def main():
         s.update(
             identity={"provider": "ChatGPT", "label": "Browser test"},
             aiSession="a" * 32,
+            canvasCourses=Rows.courses,
         )
+        school = assignment(
+            "2027-01-29T16:00", title="Problem Set 3", checked=False, done=False
+        )
+        s["tasks"][school["id"]] = school
     chatgpt.file_for("a" * 32).write_text("{}", encoding="utf-8")
 
     def draft(prompt, session, background):

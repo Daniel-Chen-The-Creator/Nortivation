@@ -60,15 +60,110 @@ def item_key(scope, term, row):
     )
 
 
+def revisions(item):
+    yield item["data"]
+    for ref in item["refs"][:-1]:
+        if "facts" in ref:
+            yield ref["facts"]
+
+
+def assignment_keys(scope, term, row):
+    """Exact identifiers only. A dated extension also names the old exercise."""
+    yield item_key(scope, term, row)
+    if row.get("canvas") and row["day"]:
+        yield item_key(scope, term, dict(row, canvas=""))
+    if row.get("previousDay"):
+        yield item_key(scope, term, dict(row, canvas="", day=row["previousDay"]))
+
+
+def same_work(row):
+    return (normal(row["course"]), row["section"], normal(row["title"]))
+
+
+class EvidenceIndex:
+    """Index active revisions once per page. Never link across accounts or terms."""
+
+    def __init__(self, s, scope):
+        self.scope = scope
+        self.term = offering(s)
+        self.items = workspace(s)["items"]
+        self.keys = {}
+        self.messages = {}
+        for item in self.items.values():
+            if item["scope"] == scope and item["term"] == self.term:
+                self.track(item)
+
+    def track(self, item, remove=False):
+        if item["data"]["kind"] != "Assignment":
+            return
+        for row in revisions(item):
+            for k in assignment_keys(self.scope, self.term, row):
+                ids = self.keys.setdefault(k, set())
+                if remove:
+                    ids.discard(item["id"])
+                else:
+                    ids.add(item["id"])
+        for ref in item["refs"]:
+            ids = self.messages.setdefault(ref["message"], set())
+            if remove:
+                ids.discard(item["id"])
+            else:
+                ids.add(item["id"])
+
+    def match(self, row, message, unique):
+        primary = item_key(self.scope, self.term, row)
+        if row["kind"] != "Assignment":
+            return primary
+        candidates = set()
+        for k in assignment_keys(self.scope, self.term, row):
+            candidates.update(self.keys.get(k, ()))
+        if message and unique:
+            for uid in self.messages.get(message, ()):
+                if same_work(self.items[uid]["data"]) == same_work(row):
+                    candidates.add(uid)
+        if row["canvas"]:
+            # A canonical identifier always beats a date or a similar title.
+            compatible = set()
+            for uid in candidates:
+                anchors = {
+                    r["canvas"] for r in revisions(self.items[uid]) if r["canvas"]
+                }
+                if row["canvas"] in anchors:
+                    return uid
+                if not anchors:
+                    compatible.add(uid)
+            candidates = compatible
+        if len(candidates) == 1:
+            return next(iter(candidates))
+        if len(candidates) > 1:
+            row.update(review=True, reason="Several assignments match this notice")
+            return key("ambiguous", primary)
+        return primary
+
+
 def record(
-    s, rows, *, scope, message, stamp, version="", link="", modified=0, sender=""
+    s,
+    rows,
+    *,
+    scope,
+    message,
+    stamp,
+    version="",
+    link="",
+    modified=0,
+    sender="",
+    index=None,
 ):
     """Merge equivalent evidence independent of arrival order. link is sealed."""
     box = workspace(s)
-    term = offering(s)
+    index = index or EvidenceIndex(s, scope)
+    term = index.term
     added = []
-    for row in rows:
-        uid = item_key(scope, term, row)
+    works = [same_work(r) for r in rows if r["kind"] == "Assignment"]
+    changed = message if message in box["messages"] else ""
+    for data in rows:
+        row = data.copy()
+        uid = index.match(row, changed, works.count(same_work(row)) == 1)
         if uid in box["ignored"] and uid not in box["items"]:
             continue
         # Content-free link survives moves, replays and changes in lookback.
@@ -85,7 +180,12 @@ def record(
             ),
         )
         revision = key(
-            row["quote"], row["due"], row["proposed"], row["day"], row["links"]
+            row["quote"],
+            row["due"],
+            row["proposed"],
+            row["day"],
+            row["links"],
+            row["canvas"],
         )
         source = dict(
             message=message,
@@ -110,6 +210,11 @@ def record(
             if link:
                 duplicate["link"] = link
         else:
+            if refs:
+                index.track(item, remove=True)
+                # Only superseded revisions need their own normalized fields.
+                refs[-1]["facts"] = item["data"]
+            source["facts"] = {k: v for k, v in row.items() if k != "quote"}
             refs.append(source)
             refs.sort(
                 key=lambda r: (
@@ -120,13 +225,15 @@ def record(
                 )
             )
             del refs[:-5]
-            if refs[-1] is source:
-                item["data"] = {k: v for k, v in row.items() if k != "quote"}
+            item["data"] = refs[-1].pop("facts")
+            if refs[-1] is source and uid not in box["ignored"]:
+                item["created"] = stamp
+            index.track(item)
         added.append(uid)
     return list(dict.fromkeys(added))
 
 
-def remove_message(box, message, *, keep=()):
+def remove_message(box, message, *, keep=(), index=None):
     """A move or deletion retracts evidence, never the user's task or history."""
     for uid, item in list(box["items"].items()):
         if uid in keep:
@@ -135,11 +242,14 @@ def remove_message(box, message, *, keep=()):
         kept = [r for r in refs if r["message"] != message]
         if len(kept) == len(refs):
             continue
+        if index:
+            index.track(item, remove=True)
         if not kept:
             del box["items"][uid]
             continue
         if refs[-1] not in kept:
             item.pop("edit", None)
+            item["data"] = kept[-1].pop("facts", item["data"])
             item["data"].update(
                 review=True,
                 reason="Latest message is no longer in the Inbox",
@@ -148,6 +258,8 @@ def remove_message(box, message, *, keep=()):
                 links=[],
             )
         item["refs"] = kept
+        if index:
+            index.track(item)
     box["messages"].pop(message, None)
 
 
@@ -230,18 +342,24 @@ class CanvasIndex:
             datetime.fromtimestamp(stamp, self.zone).date().isoformat() if stamp else ""
         )
 
-    def find(self, row):
+    def find(self, item):
+        row = item["data"]
         if row["kind"] != "Assignment" or not row["course"]:
             return None
         section = extract.sections(row["section"])
-        if row["canvas"]:
-            task = self.by_id.get(row["canvas"])
+        canonical = next((r["canvas"] for r in revisions(item) if r["canvas"]), "")
+        if canonical:
+            task = self.by_id.get(canonical)
             candidates = [task] if task else []
         else:
-            # An exact title is insufficient without a matching deadline date.
-            candidates = self.by_title.get(
-                (normal(row["title"]), self.day(row["due"])), []
-            )
+            # Only dates actually named in this chain of revisions count.
+            candidates = []
+            for r in revisions(item):
+                title = normal(r["title"])
+                for day in {self.day(r["due"]), r.get("previousDay")}:
+                    for task in self.by_title.get((title, day), ()):
+                        if task not in candidates:
+                            candidates.append(task)
         matches = []
         for task in candidates:
             if not updates.same_course(row["course"], task["course"]):
@@ -262,7 +380,7 @@ def for_school(s, item, index):
     chosen = s["tasks"].get(item["task"])
     if chosen and chosen["source"] == "Canvas" and school:
         return chosen
-    return index.find(item["data"])
+    return index.find(item)
 
 
 def bind_school(s, item):

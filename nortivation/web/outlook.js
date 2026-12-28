@@ -415,6 +415,8 @@ export function createOutlook({
       }));
   }
   function suggestions(w, canvas) {
+    const schoolWeek = new Set(canvas.map((t) => t.id));
+    const covered = new Set();
     const list = courseItems().filter((r) => {
       const t = state().tasks[r.task];
       if (
@@ -423,6 +425,9 @@ export function createOutlook({
         state().taskWeeks[r.task]?.includes(w)
       )
         return false;
+      if (r.canvasId) covered.add(r.canvasId);
+      // Keep a cross-week discrepancy visible on both proposed dates.
+      if (needs(r) && schoolWeek.has(r.canvasId)) return true;
       if (r.state === "adopted" && state().taskWeeks[r.task]?.length)
         return false;
       const date = r.due ? local(r.due).slice(0, 10) : r.day;
@@ -433,7 +438,7 @@ export function createOutlook({
       if (r.task && (!matches.has(r.task) || needs(r))) matches.set(r.task, r);
     const unique = list.filter((r) => !r.task || matches.get(r.task) === r);
     return [
-      ...canvas.filter((t) => !matches.has(t.id)),
+      ...canvas.filter((t) => !covered.has(t.id) && !matches.has(t.id)),
       ...unique.map((mail) => ({ mail })),
     ];
   }

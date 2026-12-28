@@ -597,6 +597,11 @@ def extract(
             if not updates.has_time(when) and not change:
                 when = line
             day, uncertain = target(when, anchor, term)
+            previous = ""
+            if change:
+                before, unclear = target(change[1], anchor, term)
+                if before and not unclear:
+                    previous = before.isoformat()
             stamp, tz, error = exact_time(day, when, campus)
             if error:
                 reasons.append(error)
@@ -621,6 +626,7 @@ def extract(
                     section=section,
                     canvas=next(iter(ids)) if len(ids) == 1 and trusted else "",
                     prior=snippet(change[1], 60) if change else "",
+                    previousDay=previous,
                     proposed=snippet(when, 80),
                 )
             )
