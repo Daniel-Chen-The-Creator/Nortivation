@@ -253,13 +253,9 @@ def finish_login(attempt, reg):
                         forget(box)
                     else:
                         box["generation"] += 1
-                        for name in (
-                            "loginIssue",
-                            "authorization",
-                            "syncIssue",
-                            "attempts",
-                        ):
+                        for name in ("loginIssue", "authorization"):
                             box.pop(name, None)
+                        box["resume"] = True
                         if not preserved:
                             for name in ("cursor", "progress", "rebuilding", "synced"):
                                 box.pop(name, None)

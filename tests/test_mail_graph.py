@@ -585,3 +585,51 @@ class MessageEdit(GraphCase):
         self.assertEqual(len(row["evidence"]), 2)
         self.assertEqual(row["task"], tid)
         self.assertEqual(self.state()["tasks"][tid]["due"], epoch("2027-01-15T17:00"))
+
+
+class Recovery(GraphCase):
+    def test_429_with_no_header_still_requires_jitter_even_after_rebuild(self):
+        self.connect()
+        view = self.poll(error(429), expected="throttled")
+        self.assertGreater(view["notBefore"], NOW + 30)
+        self.poll(expected="idle")
+        self.configure(rebuild=True, days=1)
+        self.poll(expected="idle")
+        self.login()
+        self.poll(expected="idle")
+        self.clock.return_value = view["retry"]
+        view = self.poll(page(), manual=False)
+        self.assertFalse(view["retry"])
+        self.assertEqual(view["synced"], self.clock.return_value)
+
+    def test_retry_after_survives_clear_and_resume_until_disconnect(self):
+        self.connect()
+        self.poll(error(503, headers={"Retry-After": "500"}), expected="unavailable")
+        self.call("clear")
+        view = self.view()
+        self.call("pause", binding=view["binding"], paused=False)
+        self.poll(expected="idle")
+        self.assertEqual(self.view()["notBefore"], NOW + 500)
+        self.call("disconnect", binding=self.view()["binding"])
+        self.assertFalse(self.view()["notBefore"])
+
+    def test_no_stale_proof_after_delegate_or_subject_change(self):
+        self.connect()
+        for change in [
+            {"sender": entry("other", "outsider@example.org")["from"]},
+            {"subject": "PHY123"},
+        ]:
+            self.poll(page(entry()), body())
+            uid = self.item("Assignment")["id"]
+            task = self.call("action", id=uid, action="add", week="2027-01-11")["task"]
+            self.poll(page(dict(id="msg1", isRead=True)))
+            self.assertTrue(self.view()["items"])
+            result = self.poll(
+                page(
+                    entry(
+                        changeKey="two", lastModifiedDateTime=utc(SENT + 80), **change
+                    )
+                )
+            )
+            self.assertFalse(result["items"])
+            self.assertIn(task, self.state()["tasks"])

@@ -69,7 +69,7 @@ def ready(s, box, manual, now):
     issue = box.get("syncIssue", "")
     if issue in ("limit", "large") or (issue and not manual and issue not in TRANSIENT):
         return False
-    if now < box.get("retry", 0) and (not manual or now < box.get("notBefore", 0)):
+    if now < box.get("notBefore", 0) or (not manual and now < box.get("retry", 0)):
         return False
     return (
         manual
@@ -237,12 +237,13 @@ class Job:
             if code in TRANSIENT:
                 attempts = min(8, box.get("attempts", 0) + 1)
                 delay = min(1800, 30 * 2 ** (attempts - 1))
+                retry = max(
+                    after, clock() + delay + random.randint(1, max(2, delay // 4))
+                )
                 box.update(
                     attempts=attempts,
-                    notBefore=after,
-                    retry=max(
-                        after, clock() + delay + random.randint(1, max(2, delay // 4))
-                    ),
+                    notBefore=retry if code == "throttled" else after,
+                    retry=retry,
                 )
 
 

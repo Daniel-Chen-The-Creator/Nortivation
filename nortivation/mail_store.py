@@ -265,6 +265,14 @@ def remove_message(box, message, *, keep=(), index=None):
 
 def clear_sources(s, *, include_paste=False, forget_ignored=False):
     box = workspace(s)
+    # A retry deadline belongs to the account, independent of the local rules.
+    if (
+        forget_ignored
+        or not box.get("notBefore")
+        or box.get("syncIssue") not in ("throttled", "unavailable")
+    ):
+        for name in ("retry", "notBefore", "attempts", "syncIssue"):
+            box.pop(name, None)
     for uid, item in list(box["items"].items()):
         if include_paste or item["scope"] != "paste":
             del box["items"][uid]
@@ -281,13 +289,9 @@ def clear_sources(s, *, include_paste=False, forget_ignored=False):
         "preview",
         "daily",
         "rebuilding",
-        "retry",
-        "notBefore",
-        "attempts",
         "synced",
         "started",
         "resume",
-        "syncIssue",
     ):
         box.pop(name, None)
     box["generation"] += 1

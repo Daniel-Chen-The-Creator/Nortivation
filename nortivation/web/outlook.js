@@ -176,7 +176,7 @@ export function createOutlook({
       !data.syncing &&
       !needsLogin &&
       !["large", "limit"].includes(data.syncIssue) &&
-      data.notBefore <= Date.now() / 1000;
+      !data.waiting;
     return `<p><b>${esc(data.account)}</b> · Inbox · past ${data.days} day${data.days === 1 ? "" : "s"} · ${data.sourceCount} active source${data.sourceCount === 1 ? "" : "s"}</p>
       <dl class="mailStats">
         <dt>Sync</dt><dd>${syncLabel}</dd>

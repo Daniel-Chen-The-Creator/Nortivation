@@ -326,10 +326,20 @@ class Reader:
             if not rule:
                 # Partial read-state deltas can omit the original fields. Absence
                 # does not retract an already matched event.
-                if (
-                    previous
-                    and "from" in meta
-                    and address(meta["from"]) != previous["sender"]
+                if previous and (
+                    any(
+                        field in meta and address(meta[field]) != previous["sender"]
+                        for field in ("from", "sender")
+                    )
+                    or (
+                        all(
+                            field in meta
+                            for field in ("from", "subject", "receivedDateTime")
+                        )
+                        and job.since
+                        <= timestamp(meta["receivedDateTime"])
+                        <= job.now + 300
+                    )
                 ):
                     changes.append((message, None))
                     job.messages.pop(message, None)

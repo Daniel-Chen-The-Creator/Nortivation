@@ -196,6 +196,7 @@ def connection_view(s, box):
         partial=bool(box.get("progress")),
         syncing=job is not None and job.binding == mail_sync.binding(box),
         notBefore=box.get("notBefore", 0),
+        waiting=box.get("notBefore", 0) > mail_sync.clock(),
         syncIssue=box.get("syncIssue", ""),
         synced=box.get("synced", 0),
         retry=box.get("retry", 0),
