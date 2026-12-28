@@ -18,7 +18,17 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from . import briefs, chatgpt, coach, insights, outlook, planner, releases, updates
+from . import (
+    briefs,
+    chatgpt,
+    coach,
+    insights,
+    mail_sync,
+    outlook,
+    planner,
+    releases,
+    updates,
+)
 from . import connections as conn
 from .retry import retry_after
 from .store import ROOT, db, milliseconds, reconcile, reminders, stop_interval
@@ -254,16 +264,20 @@ async def lifespan(app):
     job = threading.Thread(target=worker, args=(stop,), daemon=True)
     scanner = threading.Thread(target=updates.worker, args=(stop,), daemon=True)
     companion = threading.Thread(target=coach.worker, args=(stop,), daemon=True)
+    inbox = threading.Thread(target=mail_sync.worker, args=(stop,), daemon=True)
+    inbox.start()
     companion.start()
     scanner.start()
     job.start()
     yield
     stop.set()
+    mail_sync.shutdown()
     wake.set()
     updates.request()
     job.join(timeout=2)
     scanner.join(timeout=2)
     companion.join(timeout=2)
+    inbox.join(timeout=2)
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -627,6 +641,10 @@ def update(id: str, action: Literal["done", "open", "delete"]):
             if t["source"] != "local":
                 raise HTTPException(403, "Read-only")
             del s["tasks"][id]
+            if t.get("privateStudy"):
+                from .mail_store import relink
+
+                relink(s, id, "")
         else:
             t["checked"] = action == "done"
             t["done"] = t["checked"] or t["submitted"]

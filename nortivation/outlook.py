@@ -11,8 +11,9 @@ from pydantic import Field, ValidationError, model_validator
 from . import connections as conn
 from . import mail_auth as auth
 from . import mail_extract as extract
+from . import mail_graph as graph
 from . import mail_store as mail
-from . import updates
+from . import mail_sync, updates
 from .store import db, reminders
 from .tasks import Task, WeekChoice, choose_in, save_in
 from .timetable import Model
@@ -77,16 +78,9 @@ class Pause(Account):
     paused: bool
 
 
-def binding(box):
-    profile = box.get("connection")
-    if profile:
-        return mail.key(profile["slot"], box["generation"])
-    return ""
-
-
 def bound(s, data):
     box = mail.workspace(s)
-    if auth.pending or binding(box) != data.binding:
+    if auth.pending or mail_sync.binding(box) != data.binding:
         raise HTTPException(409, "Outlook changed. Reopen Settings to continue.")
     return box
 
@@ -119,7 +113,7 @@ def disconnect(data: Account):
 
 @router.post("/sources")
 def sources(data: Account):
-    with db() as s:
+    with auth.gate, db() as s:
         box = bound(s, data)
         return box.get(
             "rules", dict(days=7, rules=[], opportunities=False, keywords=[])
@@ -135,7 +129,7 @@ def configure(data: Settings):
     settings = data.model_dump(exclude={"binding", "rebuild"})
     if len({mail.key(row) for row in settings["rules"]}) != len(settings["rules"]):
         raise HTTPException(422, "Remove duplicate source rules.")
-    with db() as s:
+    with auth.gate, db() as s:
         box = bound(s, data)
         if auth.problem(box):
             raise HTTPException(409, "Reconnect Outlook before changing sources.")
@@ -147,28 +141,43 @@ def configure(data: Settings):
             mail.clear_sources(s)
             box["rules"] = settings
             box["offering"] = mail.offering(s)
+    mail_sync.wake.set()
     return True
 
 
 @router.post("/pause")
 def pause(data: Pause):
-    with db() as s:
+    with auth.gate, db() as s:
         box = bound(s, data)
         if data.paused != box.get("paused", False):
             box.update(paused=data.paused, generation=box["generation"] + 1)
+            if not data.paused:
+                box["resume"] = True
+    mail_sync.wake.set()
     return True
+
+
+@router.post("/sync")
+def sync(data: Account):
+    result = mail_sync.sync(manual=True, expected=data.binding, background=True)
+    if result == "idle":
+        raise HTTPException(
+            409, "Outlook is not ready. Check authorization, sources or retry time."
+        )
+    return {"status": result}
 
 
 def connection_view(s, box):
     config = auth.registration()
     profile = box.get("connection", {})
     rules = box.get("rules", {})
+    job = mail_sync.active
     return dict(
         configured=bool(config),
         personal=bool(config and config.personal),
         connected=bool(profile),
         account=profile.get("account", ""),
-        binding=binding(box),
+        binding=mail_sync.binding(box),
         durable=profile.get("durable", False),
         signingIn=auth.pending is not None,
         authorization=auth.problem(box),
@@ -180,6 +189,8 @@ def connection_view(s, box):
         opportunities=rules.get("opportunities", False),
         sourcesChanged=bool(rules and box.get("offering") != mail.offering(s)),
         partial=bool(box.get("progress")),
+        syncing=job is not None and job.binding == mail_sync.binding(box),
+        notBefore=box.get("notBefore", 0),
         syncIssue=box.get("syncIssue", ""),
         synced=box.get("synced", 0),
         retry=box.get("retry", 0),
@@ -308,7 +319,26 @@ def detail(data: Target):
         ]
         row["canUndo"] = bool(item.get("edit") or row["state"] == "ignored")
         row.pop("canvas", None)
-        return row
+        profile = s.outlook.get("connection")
+        refs = [r.get("link") for r in reversed(item["refs"])]
+        bound_to_account = profile and profile["scope"] == item["scope"]
+        generation = mail_sync.binding(s.outlook)
+    if bound_to_account and any(refs):
+        with auth.gate:
+            with db() as s:
+                if mail_sync.binding(mail.workspace(s)) != generation:
+                    raise HTTPException(409, "Reopen this item in Review.")
+            try:
+                secret = auth.read(profile)
+            except auth.Issue:
+                return row
+            for evidence, sealed in zip(row["evidence"], refs):
+                if sealed:
+                    try:
+                        evidence["link"] = graph.original(secret.unseal("link", sealed))
+                    except Exception:
+                        continue
+    return row
 
 
 def confirm(s, item, row, data):
@@ -413,6 +443,7 @@ def adopt(s, item, row, week):
             apply_deadline(task, row["due"])
     choose_in(s, WeekChoice(task=tid, week=week, selected=True))
     item["task"] = tid
+    mail.workspace(s).setdefault("adopted", {})[item["id"]] = tid
     reminders(s)
     return tid
 
@@ -443,6 +474,8 @@ def action(data: Action):
 
 @router.post("/clear")
 def clear():
-    with db() as s:
+    with auth.gate, db() as s:
         mail.clear_sources(s, include_paste=True)
+        if s.outlook.get("connection"):
+            s.outlook["paused"] = True
     return True

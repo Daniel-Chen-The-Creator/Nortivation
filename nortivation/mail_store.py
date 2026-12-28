@@ -60,7 +60,9 @@ def item_key(scope, term, row):
     )
 
 
-def record(s, rows, *, scope, message, stamp, version="", link="", modified=0):
+def record(
+    s, rows, *, scope, message, stamp, version="", link="", modified=0, sender=""
+):
     """Merge equivalent evidence independent of arrival order. link is sealed."""
     box = workspace(s)
     term = offering(s)
@@ -69,14 +71,25 @@ def record(s, rows, *, scope, message, stamp, version="", link="", modified=0):
         uid = item_key(scope, term, row)
         if uid in box["ignored"] and uid not in box["items"]:
             continue
+        # Content-free link survives moves, replays and changes in lookback.
+        selected = box.get("adopted", {}).get(uid, "")
         item = box["items"].setdefault(
-            uid, dict(id=uid, scope=scope, term=term, created=stamp, refs=[], task="")
+            uid,
+            dict(
+                id=uid,
+                scope=scope,
+                term=term,
+                created=stamp,
+                refs=[],
+                task=selected if selected in s["tasks"] else "",
+            ),
         )
         revision = key(
             row["quote"], row["due"], row["proposed"], row["day"], row["links"]
         )
         source = dict(
             message=message,
+            sender=sender,
             version=version,
             revision=revision,
             sent=row["sent"],
@@ -113,9 +126,11 @@ def record(s, rows, *, scope, message, stamp, version="", link="", modified=0):
     return list(dict.fromkeys(added))
 
 
-def remove_message(box, message):
+def remove_message(box, message, *, keep=()):
     """A move or deletion retracts evidence, never the user's task or history."""
     for uid, item in list(box["items"].items()):
+        if uid in keep:
+            continue
         refs = item["refs"]
         kept = [r for r in refs if r["message"] != message]
         if len(kept) == len(refs):
@@ -154,9 +169,11 @@ def clear_sources(s, *, include_paste=False, forget_ignored=False):
         "daily",
         "rebuilding",
         "retry",
+        "notBefore",
         "attempts",
         "synced",
         "started",
+        "resume",
         "syncIssue",
     ):
         box.pop(name, None)
@@ -336,7 +353,17 @@ def rekey(s, old, new):
         if k.startswith(old + ":"):
             s["sent"].setdefault(new + k[len(old) :], stamp)
             del s["sent"][k]
-    for item in workspace(s)["items"].values():
+    relink(s, old, new)
+
+
+def relink(s, old, new):
+    box = workspace(s)
+    box["adopted"] = {
+        k: new if v == old else v
+        for k, v in box.get("adopted", {}).items()
+        if new or v != old
+    }
+    for item in box["items"].values():
         if item["task"] == old:
             item["task"] = new
 
