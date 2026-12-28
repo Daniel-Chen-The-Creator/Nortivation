@@ -163,11 +163,16 @@ const assistant = createAssistant({
   state: () => s,
   toast,
 });
+let refreshStarted = 0;
+let refreshApplied = 0;
 async function refresh(force = true) {
+  const ticket = ++refreshStarted;
   const [data, mailView] = await Promise.all([
     api("state"),
     api("outlook/overview", {}).catch(() => null),
   ]);
+  if (ticket < refreshApplied) return;
+  refreshApplied = ticket;
   const mailChanged = mail.load(mailView);
   const changed =
     mailChanged ||

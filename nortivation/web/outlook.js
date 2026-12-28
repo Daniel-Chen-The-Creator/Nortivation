@@ -50,7 +50,27 @@ export function createOutlook({
     filters = {};
   function load(next) {
     const changed = JSON.stringify(next) !== JSON.stringify(data);
+    const previous = data;
     data = next || { items: [], review: 0, unavailable: true };
+    if (changed) {
+      const ids = new Set(data.items.map((row) => row.id));
+      const rebound = previous.binding !== data.binding;
+      if (rebound || previous.items.some((row) => !ids.has(row.id))) {
+        request++;
+        pendingExcerpt = null;
+        filters = {};
+        // An account can be cleared from another local tab. Retire the old
+        // rows and editors, leaving any unsaved class notes in place.
+        dialog.querySelector(".mailBrief")?.remove();
+        if (
+          dialog.open &&
+          dialog.querySelector(
+            "#mailResults, #mailDaily, #mailSources:not([data-saving]), #mailSummary, #mailDraft",
+          )
+        )
+          dialog.close();
+      }
+    }
     const old = dialog.open && dialog.querySelector(".settings #outlookCard");
     if (old && changed) {
       const open = old.querySelector("details[open]");
@@ -366,8 +386,13 @@ export function createOutlook({
     };
     if (prefs.opportunities && !rules.some((r) => r.type === "opportunity"))
       throw Error("Add a source for Opportunities or turn them off.");
-    await call("configure", prefs);
-    await refresh();
+    form.dataset.saving = "1";
+    try {
+      await call("configure", prefs);
+      await refresh();
+    } finally {
+      delete form.dataset.saving;
+    }
     if (dialog.open && form.isConnected) returnToCard();
     toast("Outlook sources saved.");
   }
@@ -753,6 +778,7 @@ export function createOutlook({
     request++;
     pendingExcerpt = null;
     clearTimeout(monitor);
+    dialog.querySelector(".mailBrief")?.remove();
     if (
       dialog.querySelector(".mailStack, #mailPaste, #mailSources, #outlookCard")
     ) {
