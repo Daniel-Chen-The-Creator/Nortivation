@@ -163,3 +163,67 @@
     gap: 6px;
   }
 }
+#outlookCard .row + .row,
+#outlookCard details {
+  margin-top: 10px;
+}
+#outlookCard .mailWarning {
+  padding: 9px 12px;
+  background: #fff4db;
+  color: #754313;
+  border-radius: 10px;
+}
+#outlookCard .mailHint {
+  color: #606981;
+  font-size: 12px;
+  margin: 10px 0;
+}
+.mailStats {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 14px;
+  padding: 12px;
+  margin: 10px 0 14px;
+  background: #f6f7fc;
+  border-radius: 10px;
+}
+.mailStats dt {
+  color: #606981;
+}
+.mailStats dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+}
+.mailRule {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.mailRule + .mailRule,
+#mailOp > * + * {
+  margin-top: 14px;
+}
+.mailRule legend {
+  font-weight: 640;
+  padding: 0 6px;
+}
+.mailRule .text {
+  justify-self: start;
+}
+.mailCheck {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 32px;
+}
+.mailCheck input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--purple);
+  flex-shrink: 0;
+}

@@ -17,12 +17,20 @@ URL = "http://127.0.0.1:8765"
 
 
 @contextmanager
-def running(home):
+def running(home, *, outlook=False):
     env = {
         k: v
         for k, v in os.environ.items()
         if not k.startswith(
-            ("NORTIVATION_", "NORTHWEEK_", "GOOGLE_", "CANVAS_", "CALENDAR_FEED")
+            (
+                "NORTIVATION_",
+                "NORTHWEEK_",
+                "GOOGLE_",
+                "CANVAS_",
+                "CALENDAR_FEED",
+                "OPENAI_",
+                "CHATGPT_",
+            )
         )
     }
     env.update(
@@ -36,7 +44,11 @@ def running(home):
         if os.name != "nt":
             test.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         test.bind(("127.0.0.1", 8765))
-    proc = subprocess.Popen([sys.executable, "run.py"], env=env, cwd=ROOT)
+    command = ["run.py"]
+    if outlook:
+        (home / "browser-fixture").touch()
+        command = ["-m", "checks.mock_outlook"]
+    proc = subprocess.Popen([sys.executable, *command], env=env, cwd=ROOT)
     try:
         for _ in range(150):
             if proc.poll() is not None:
@@ -121,6 +133,27 @@ def capture(page, name):
         page.screenshot(path=str(path / f"{name}-{w}.png"))
 
 
+def winter_term():
+    return dict(
+        name="Winter 2027",
+        start="2027-01-04",
+        end="2027-04-25",
+        skip=[],
+        meetings=[
+            dict(
+                code="ABC123",
+                section=section,
+                day=day,
+                start="10:00",
+                end="11:00",
+                room="SS 101",
+                repeat=1,
+            )
+            for section, day in [("TUT0101", 3), ("TUT0201", 4), ("LEC0101", 2)]
+        ],
+    )
+
+
 def check_mail(page):
     page.set_default_timeout(6000)
     page.add_init_script("sessionStorage.weekDate='2027-01-11'")
@@ -139,25 +172,7 @@ def check_mail(page):
     expect(page.locator("#focusTask option")).to_have_count(1)
     page.locator("#dialog [data-act=close]").click()
     api(page, "outlook/clear", {})
-    term = dict(
-        name="Winter 2027",
-        start="2027-01-04",
-        end="2027-04-25",
-        skip=[],
-        meetings=[
-            dict(
-                code="ABC123",
-                section=section,
-                day=day,
-                start="10:00",
-                end="11:00",
-                room="SS 101",
-                repeat=1,
-            )
-            for section, day in [("TUT0101", 3), ("TUT0201", 4), ("LEC0101", 2)]
-        ],
-    )
-    api(page, "term", term)
+    api(page, "term", winter_term())
     page.reload()
     page.locator("#tools [data-act=settings]").click()
     page.locator("#outlookCard [data-act=mail-paste]").click()
@@ -235,6 +250,112 @@ def check_restart(page):
     expect(page.locator("dialog")).to_contain_text("Problem Set 2")
 
 
+def check_connected(page):
+    page.set_default_timeout(9000)
+    page.goto(URL)
+    api(page, "term", winter_term())
+    page.reload()
+    page.locator("#tools [data-act=settings]").click()
+    card = page.locator("#outlookCard")
+    card.locator("[data-act=mail-connect]").click()
+    expect(page.locator("#mailConsent")).to_contain_text("Mail.Read")
+    assert not api(page, "outlook/overview", {})["connected"]
+    capture(page, "consent")
+    page.locator("[data-act=mail-authorize]").click()
+    expect(card).to_contain_text("Authorized")
+    expect(card).to_contain_text("student@example.org")
+    expect(card).to_contain_text("Never")
+    card.locator("[data-act=mail-sources]").click()
+    sources = page.locator("#mailSources")
+    expect(sources.locator("[name=days]")).to_have_value("7")
+    sources.locator("#mailCourseSources [name=sender]").fill("prof@example.org")
+    sources.locator("#mailCourseSources [name=course]").fill("ABC123")
+    capture(page, "sources")
+    sources.locator("[name=opportunities]").check()
+    sources.locator("#mailOpSources [name=sender]").fill("faculty@example.org")
+    sources.locator("#mailOpSources [name=course]").fill("Faculty")
+    sources.locator("[name=keywords]").fill("research")
+    sources.locator("button.primary").click()
+    expect(card).to_contain_text("Up to date")
+    expect(card).to_contain_text("2027-01-11 09:01")
+    capture(page, "connected")
+    card.locator("[data-act=mail-sync]").click()
+    expect(card).to_contain_text("Up to date")
+    card.locator("[data-act=mail-pause]").click()
+    expect(card).to_contain_text("Paused by you")
+    page.reload()
+    page.locator("#tools [data-act=settings]").click()
+    expect(card).to_contain_text("Paused by you")
+    card.locator("[data-act=mail-pause]").click()
+    expect(card).to_contain_text("Up to date")
+    card.locator("[data-act=mail-review]").click()
+    results = page.locator("#mailResults")
+    expect(results.locator(".mailRow")).to_have_count(1)
+    results.locator(".mailRow").click()
+    expect(page.locator(".mailEvidence a")).to_have_count(0)
+    page.locator("[data-act=mail-ignore]").click()
+    expect(page.locator("dialog .mailTag")).to_have_text("Ignored")
+    page.locator("[data-act=mail-undo]").click()
+    expect(page.locator("dialog .mailTag")).to_have_text("Needs review")
+    page.locator("[data-act=mail-back]").click()
+    page.locator("[data-act=mail-tab][data-id=opportunity]").click()
+    expect(results.locator(".mailRow")).to_have_count(1)
+    expect(results).to_contain_text("Summer research")
+    results.locator(".mailRow").click()
+    expect(page.locator("dialog")).to_contain_text("CV")
+    capture(page, "opportunity")
+    page.locator("dialog [data-act=close]").click()
+    expect(page.locator("#focusTask option")).to_have_count(1)
+    meeting = page.locator("[data-act=meeting][data-date='2027-01-14']")
+    expect(meeting).to_contain_text("Room change")
+    expect(
+        page.locator("[data-act=meeting][data-date='2027-01-15'] .courseBadge")
+    ).to_have_count(0)
+    meeting.click()
+    page.locator(".mailBrief .mailRow").click()
+    expect(page.locator(".mailFacts")).to_contain_text("SS 101")
+    expect(page.locator(".mailFacts")).to_contain_text("BA 1200")
+    original = page.get_by_role("link", name="Open in Outlook")
+    expect(original).to_have_attribute(
+        "href",
+        "https://outlook.office365.com/owa/?ItemID=fake%3D&exvsurl=1&viewmodel=ReadMessageItem",
+    )
+    expect(original).to_have_attribute("rel", "noopener noreferrer")
+    capture(page, "original")
+    page.locator("dialog [data-act=close]").click()
+    expect(page.locator("dialog .mailEvidence")).to_have_count(0)
+    expect(page.locator("#suggestedTasks")).to_contain_text("Outlook")
+    expect(page.locator("#suggestedTasks")).not_to_contain_text("Summer research")
+    page.locator("#suggestedTasks [data-act=mail-add]").click()
+    expect(page.locator("#myWeekTasks")).to_contain_text("Problem Set 2")
+    expect(page.locator("#focusTask option")).to_have_count(2)
+    page.locator("#tools [data-act=settings]").click()
+    card.locator("details summary").click()
+    card.locator("[data-act=mail-disconnect]").click()
+    expect(page.locator("dialog")).to_contain_text("revoke")
+    page.locator("[data-act=mail-remove-account]").click()
+    expect(card).to_contain_text("Not connected")
+    page.locator("dialog [data-act=close]").click()
+    expect(page.locator("#myWeekTasks")).to_contain_text("Problem Set 2")
+    expect(page.locator("#focusTask option")).to_have_count(2)
+    expect(meeting).not_to_contain_text("Room change")
+    saved = page.evaluate("JSON.stringify([localStorage,sessionStorage])")
+    for value in [
+        "student@example.org",
+        "prof@example.org",
+        "ItemID",
+        "BA 1200",
+        "fake%3D",
+    ]:
+        assert value not in saved
+    assert not api(page, "outlook/overview", {})["items"]
+    print(
+        "Verified mock login, rules, delta, pause, original and disconnect at",
+        page.viewport_size["width"],
+        flush=True,
+    )
+
+
 def main():
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         browser = pw.chromium.launch(
@@ -263,6 +384,10 @@ def main():
                 check_mail(page)
             with running(folder):
                 check_restart(page)
+            mock = home / ("outlook-" + str(width))
+            mock.mkdir()
+            with running(mock, outlook=True):
+                check_connected(page)
             page.close()
             print("Verified restart and timer history at", width, flush=True)
         browser.close()

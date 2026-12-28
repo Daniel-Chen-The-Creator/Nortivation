@@ -66,24 +66,310 @@ export function createOutlook({
           .querySelector(`[data-act="${active}"]`)
           ?.focus({ preventScroll: true });
     }
+    if (
+      dialog.open &&
+      dialog.querySelector("[data-mail-detail]") &&
+      !data.items.some(
+        (row) =>
+          row.id ===
+          dialog.querySelector("[data-mail-detail]").dataset.mailDetail,
+      )
+    ) {
+      dialog.close();
+    }
+    watch();
     return changed;
   }
+  let monitor;
+  const explanations = {
+    offline: "Offline or timed out. Check your connection.",
+    unavailable:
+      "Microsoft is temporarily unavailable. Your previous results are safe.",
+    throttled: "Microsoft limited requests. Wait for the suggested retry time.",
+    large:
+      "A message exceeded the local size limit. Choose a narrower range or paste just the notice.",
+    limit:
+      "The query reached 5,000 changes. Results may be incomplete. Narrow the date range in Manage sources and rebuild.",
+    loop: "Microsoft repeated a page. Rebuild in Manage sources.",
+    budget:
+      "More changes are waiting. The next check will continue from the last saved page.",
+    expired:
+      "Microsoft could not renew the Inbox cursor. Rebuild in Manage sources.",
+    unsafe:
+      "The response included an unexpected address. No requests were sent to it. Try syncing again later.",
+    invalid:
+      "An Inbox page could not be verified. Retry or rebuild in Manage sources.",
+    session: "Your temporary session ended. Sign in again to continue.",
+    locked:
+      "Secure storage is unavailable. Unlock it and choose Sync now, or reconnect.",
+    denied:
+      "Microsoft or your school restricted Mail.Read. Ask your administrator about delegated access or paste a course email.",
+    cancelled:
+      "Sign-in was cancelled or timed out. Close the Microsoft tab and try again when ready.",
+    registration:
+      "Check the desktop app ID and localhost registration, then restart the planner.",
+    reconnect:
+      "Microsoft requires a new sign-in. Reconnect Outlook or paste a notice.",
+  };
+  const note = (code) =>
+    explanations[code]
+      ? `<p class="mailWarning">${explanations[code]}</p>`
+      : "";
+  function watch() {
+    clearTimeout(monitor);
+    if (
+      data.signingIn ||
+      data.syncing ||
+      (data.connected &&
+        data.sourceCount &&
+        !data.synced &&
+        !data.paused &&
+        !data.authorization &&
+        !data.syncIssue &&
+        !data.sourcesChanged)
+    ) {
+      monitor = setTimeout(async () => {
+        if (!dialog.open || !dialog.querySelector("#outlookCard")) return;
+        try {
+          await refresh(false);
+        } catch {
+          watch();
+        }
+      }, 1200);
+    }
+  }
+  function returnToCard() {
+    settings();
+    dialog.querySelector("#outlookCard")?.scrollIntoView({ block: "center" });
+    watch();
+  }
+  function connected() {
+    const problem = data.authorization;
+    const active = data.sourceCount && !data.sourcesChanged;
+    const needsLogin = problem && problem !== "locked";
+    const syncLabel = data.paused
+      ? "Paused by you"
+      : data.syncing
+        ? "Syncing…"
+        : data.sourcesChanged
+          ? "Confirm your timetable"
+          : !active
+            ? "Choose sources"
+            : needsLogin
+              ? "Waiting for authorization"
+              : data.partial
+                ? "Partially synced"
+                : data.syncIssue || problem
+                  ? "Check needed"
+                  : data.synced
+                    ? "Up to date"
+                    : "Waiting for first sync";
+    const allowSync =
+      active &&
+      !data.paused &&
+      !data.syncing &&
+      !needsLogin &&
+      !["large", "limit"].includes(data.syncIssue) &&
+      data.notBefore <= Date.now() / 1000;
+    return `<p><b>${esc(data.account)}</b> · Inbox · past ${data.days} day${data.days === 1 ? "" : "s"} · ${data.sourceCount} active source${data.sourceCount === 1 ? "" : "s"}</p>
+      <dl class="mailStats">
+        <dt>Sync</dt><dd>${syncLabel}</dd>
+        <dt>Last successful sync</dt><dd>${data.synced ? fmt(data.synced) : "Never"}</dd>
+        <dt>Pending review</dt><dd>${data.review}</dd>
+      </dl>
+      ${note(problem)}
+      ${!data.durable && !problem ? '<p class="mailWarning">Session only. Secure storage is unavailable. Reconnect when you restart Nortivation.</p>' : ""}
+      ${data.sourcesChanged ? '<p class="mailWarning">Your timetable or time zone changed. Confirm the source rules again to resume.</p>' : ""}
+      ${data.syncing ? "" : note(data.syncIssue)}
+      ${!data.syncing && !data.paused && !problem && data.retry > Date.now() / 1000 ? `<p>Next retry · ${fmt(data.retry)}</p>` : ""}
+      ${!active && !problem ? "<p>Choose exact senders and a date range before the first check. Nothing is read until you confirm.</p>" : ""}
+      <div class="row wrap">
+        ${needsLogin ? btn("connect", "Reconnect Outlook", "primary") : ""}
+        ${allowSync ? btn("sync", "Sync now", "outline") : ""}
+        ${!problem ? btn("sources", "Manage sources", active ? "outline" : "primary") : ""}
+        ${data.paused || active ? btn("pause", data.paused ? "Resume" : "Pause", "text") : ""}
+      </div>
+      <p class="mailHint">Checks every 5 minutes while open and awake. ${data.durable ? "Your sign-in uses system secure storage." : ""}</p>`;
+  }
   function card() {
+    const status = data.signingIn
+      ? "Signing in…"
+      : data.connected
+        ? data.authorization
+          ? "Authorization required"
+          : "Authorized"
+        : "Not connected";
     return `<section id="outlookCard" class="mailUI">
-      <div class="row between wrap"><b>Outlook · Course mail</b><span class="connectionState">Not connected</span></div>
-      <p>Find room changes, deadlines and preparation in your Inbox. Only matching sources are processed. Nothing is sent, moved or marked as read.</p>
-      <div class="row wrap">${btn("connect", "Connect Outlook", "outline")}${btn("paste", "Paste a course email", "text")}</div>
-      ${data.items.length ? `<div class="row wrap">${btn("review", "Review (" + data.review + ")", "text")}${btn("clear", "Clear saved mail details", "text")}</div>` : ""}
+      <div class="row between wrap"><b>Outlook · Course mail</b><span class="mailTag ${data.authorization ? "attention" : ""}" role="status">${status}</span></div>
+      ${
+        data.signingIn
+          ? `<p>Finish signing in with Microsoft in your browser. You can close the Microsoft tab if you cancel.</p>${btn("cancel", "Cancel sign-in")}`
+          : data.connected
+            ? connected()
+            : `<p>Find room changes, deadlines and preparation in your Inbox. Start with the last 7 days and choose exactly which senders to include.</p>`
+      }
+      ${note(data.loginIssue)}
+      ${data.cleanupIssue ? '<p class="mailWarning">Local access stopped, but secure storage could not remove a previous entry. Revoke the grant in your Microsoft account.</p>' : ""}
+      ${
+        !data.signingIn
+          ? `<div class="row wrap">
+       ${!data.connected ? btn("connect", "Connect Outlook", "outline") : ""}
+       ${btn("paste", "Paste a course email", "text")}
+       ${data.connected || data.items.length ? btn("review", "Review (" + data.review + ")", "text") : ""}
+      </div>`
+          : ""
+      }
+      ${
+        !data.signingIn && (data.connected || data.items.length)
+          ? `<details><summary>Privacy &amp; access</summary>
+        <p>Only local suggestions and short evidence are kept. Nothing is sent, moved or marked as read. Unadopted details expire after 30 days.</p>
+        <div class="row wrap">
+         ${data.connected && !data.authorization ? btn("connect", "Switch account", "text") : ""}
+         ${data.items.length || data.synced || data.partial ? btn("clear", "Clear saved mail details", "text") : ""}
+         ${data.connected ? btn("disconnect", "Disconnect", "danger") : ""}
+        </div></details>`
+          : ""
+      }
       ${data.unavailable ? "<p>Mail tools are unavailable. Check the local server.</p>" : ""}
     </section>`;
   }
   function connect() {
+    if (data.configured) {
+      modal(
+        "Connect Outlook",
+        `<div id="mailConsent" class="mailUI mailStack">
+        <div><h3>Read-only access</h3><p>Microsoft’s <b>Mail.Read</b> permission can read your mailbox. Nortivation applies your filters on this computer. Microsoft does not limit permission to your selected courses.</p></div>
+        <div class="mailFacts"><b>What the planner checks</b><p>Inbox senders, subjects and dates in your selected range. Only matching senders and courses are opened for text. No attachments, replies, moves or changes to read status.</p></div>
+        <p>Choose a school or work account${data.personal ? " or a personal Microsoft account" : ""}. Your school may require administrator approval. Sign in only on Microsoft’s page.</p>
+        <p>${data.connected ? "Changing accounts clears old rules, links and evidence. Your chosen tasks stay." : "After signing in, confirm sources before the first check."} AI summaries stay off until you enable them.</p>
+        <div class="row wrap">${btn("authorize", "Continue with Microsoft", "primary")}${btn("card", "Cancel", "text")}</div>
+        ${btn("paste", "Paste a course email", "text")}
+      </div>`,
+      );
+      return;
+    }
     modal(
       "Connect Outlook",
       `<div class="mailUI mailStack">
       <p>A Microsoft desktop app ID is needed on this device. You can paste a course email without signing in.</p>
       <details><summary>Set up an app ID</summary><p>Register a public desktop app with an <b>http://localhost</b> redirect and delegated <b>Mail.Read</b>. Save the public ID as <code>NORTIVATION_OUTLOOK_CLIENT_ID</code> in ${state().launch === "desktop" ? "~/.nortivation/.env" : "the project .env"} and restart. School approval may be required. Never enter a password or client secret here.</p></details>
-      <div class="row wrap">${btn("paste", "Paste a course email", "primary")}${button("settings", "left", "Back", "text")}</div></div>`,
+      <div class="row wrap">${btn("paste", "Paste a course email", "primary")}${btn("card", "Back", "text")}</div></div>`,
+    );
+  }
+  function sourceFields(rule = {}) {
+    const opp = rule.type === "opportunity";
+    const codes = [...new Set(state().term?.meetings.map((m) => m.code) || [])];
+    const course = rule.course ?? (codes.length === 1 && !opp ? codes[0] : "");
+    return `<fieldset class="mailRule">
+      <legend>${opp ? "Opportunity source" : "Course source"}</legend>
+      <input type="hidden" name="type" value="${opp ? "opportunity" : "course"}">
+      <label>Exact sender address<input type="email" name="sender" required maxlength="254" autocomplete="off" placeholder="prof@example.org" value="${esc(rule.sender)}" spellcheck="false"></label>
+      <div class="${opp ? "" : "mailColumns"}">
+        <label>${opp ? "Source name" : "Course"}<input name="course" required ${opp ? "" : 'list="mailCourses"'} maxlength="60" value="${esc(course)}" placeholder="${opp ? "Faculty careers" : "ABC123"}"></label>
+        ${opp ? "" : `<label>Section (optional)<input name="section" maxlength="50" list="mailSections" placeholder="TUT0101" value="${esc(rule.section)}"></label>`}
+      </div>
+      ${btn("remove-source", "Remove source", "text")}
+    </fieldset>`;
+  }
+  async function sources() {
+    const token = ++request;
+    const binding = data.binding;
+    const prefs = await call("sources", { binding });
+    if (token !== request || binding !== data.binding) return;
+    const courses = prefs.rules.filter((r) => r.type === "course");
+    const op = prefs.rules.filter((r) => r.type === "opportunity");
+    const sections = [
+      ...new Set(
+        state()
+          .term?.meetings.map((m) => m.section)
+          .filter(Boolean) || [],
+      ),
+    ];
+    modal(
+      "Manage sources",
+      `<form id="mailSources" class="mailUI" data-binding="${binding}" autocomplete="off">
+      <p><b>${esc(data.account)}</b> · Inbox only. Match the full sender address. Verify it with your instructor before saving.</p>
+      <label>Look back<select name="days">${[1, 7, 30].map((n) => `<option value="${n}" ${prefs.days === n ? "selected" : ""}>Past ${n} day${n === 1 ? "" : "s"}</option>`).join("")}</select></label>
+      ${courseList()}<datalist id="mailSections">${options(sections)}</datalist>
+      <div id="mailCourseSources">${(prefs.rules.length ? courses : [{}]).map(sourceFields).join("")}</div>
+      <div>${btn("new-source", "Add course source", "outline", "course", "plus")}</div>
+      <label class="mailCheck"><input type="checkbox" name="opportunities" ${prefs.opportunities ? "checked" : ""}>Include Opportunities</label>
+      <div id="mailOp" ${prefs.opportunities ? "" : "hidden"}>
+        <p>Only these sources can suggest research, scholarships or jobs. They stay off your class calendar.</p>
+        <div id="mailOpSources">${op.map(sourceFields).join("")}</div>
+        <div>${btn("new-source", "Add opportunity source", "outline", "opportunity", "plus")}</div>
+        <label>Optional keywords · separate with commas<input name="keywords" maxlength="1200" value="${esc(prefs.keywords.join(", "))}" placeholder="research, internship"></label>
+      </div>
+      ${prefs.rules.length ? `<label class="mailCheck"><input type="checkbox" name="rebuild" ${["large", "expired", "loop", "invalid", "limit"].includes(data.syncIssue) ? "checked" : ""}>Rebuild Inbox from this range</label><small>Changes or a rebuild clear previous Outlook evidence and suggestions. Your local tasks and timer history stay.</small>` : ""}
+      <small>We check sender, subject and date locally before reading any matching message. ${data.paused ? "Sync stays paused until you resume." : "Saving starts the check if there are active sources."}</small>
+      <div class="row wrap"><button class="primary">Confirm sources</button>${btn("card", "Cancel", "text")}</div>
+    </form>`,
+    );
+    const form = dialog.querySelector("#mailSources");
+    form.elements.opportunities.onchange = () => {
+      const enabled = form.elements.opportunities.checked;
+      form.querySelector("#mailOp").hidden = !enabled;
+      if (enabled && !form.querySelector("#mailOpSources .mailRule"))
+        appendSource("opportunity");
+      form.querySelectorAll("#mailOpSources .mailRule").forEach((row) => {
+        row.disabled = !enabled;
+      });
+    };
+    form.elements.opportunities.onchange();
+  }
+  function appendSource(type) {
+    if (dialog.querySelectorAll(".mailRule").length >= 40)
+      return toast("Use up to 40 sources.");
+    const box = dialog.querySelector(
+      type === "opportunity" ? "#mailOpSources" : "#mailCourseSources",
+    );
+    box.insertAdjacentHTML("beforeend", sourceFields({ type }));
+    box.lastElementChild.querySelector("[name=sender]").focus();
+  }
+  async function saveSources(form) {
+    const rules = [];
+    for (const row of form.querySelectorAll(".mailRule")) {
+      const rule = Object.fromEntries(
+        [...row.querySelectorAll("input")].map((el) => [
+          el.name,
+          el.value.trim(),
+        ]),
+      );
+      if (row.disabled && (!rule.sender || !rule.course)) continue;
+      if (
+        rule.section &&
+        !/^(LEC|TUT|PRA|LAB|SEM|FLD|CLN|STU)[ -]?\d{3,4}$/i.test(rule.section)
+      )
+        throw Error("Use an exact section like TUT0101 or leave it blank.");
+      rules.push(rule);
+    }
+    const prefs = {
+      binding: form.dataset.binding,
+      rules,
+      days: +form.elements.days.value,
+      opportunities: form.elements.opportunities.checked,
+      keywords: form.elements.keywords.value
+        .split(",")
+        .map((w) => w.trim())
+        .filter(Boolean),
+      rebuild: !!form.elements.rebuild?.checked,
+    };
+    if (prefs.opportunities && !rules.some((r) => r.type === "opportunity"))
+      throw Error("Add a source for Opportunities or turn them off.");
+    await call("configure", prefs);
+    await refresh();
+    if (dialog.open && form.isConnected) returnToCard();
+    toast("Outlook sources saved.");
+  }
+  function disconnect() {
+    modal(
+      "Disconnect Outlook",
+      `<div class="mailUI mailStack">
+      <p>Stop access to <b>${esc(data.account)}</b> on this computer. The local sign-in, source rules, Inbox links, evidence and unadopted Outlook suggestions will be removed.</p>
+      <p>Chosen tasks, timer history and manually pasted items stay. No mailbox content changes.</p>
+      <div class="mailFacts"><b>To revoke the Microsoft grant too</b><p>For a school or work account, open My Apps at Microsoft, manage this app and revoke permissions. Contact your administrator for an organization-managed grant. For a personal account, remove access under Apps and services.</p></div>
+      <div class="row wrap">${btn("remove-account", "Disconnect", "danger", data.binding)}${btn("card", "Cancel", "text")}</div>
+      </div>`,
     );
   }
   function courseList() {
@@ -285,7 +571,31 @@ export function createOutlook({
     </article>`,
     );
   }
-  async function act(action, id) {
+  async function act(action, id, el) {
+    if (action === "card") return returnToCard();
+    if (action === "authorize") {
+      await call("connect", { consent: true });
+      await refresh();
+      return returnToCard();
+    }
+    if (action === "sources") return sources();
+    if (action === "new-source") return appendSource(id);
+    if (action === "remove-source") return el.closest(".mailRule").remove();
+    if (action === "disconnect") return disconnect();
+    if (action === "remove-account") {
+      await call("disconnect", { binding: id });
+      await refresh();
+      returnToCard();
+      return toast("Outlook disconnected on this computer.");
+    }
+    if (["pause", "sync", "cancel"].includes(action)) {
+      const payload = action === "cancel" ? {} : { binding: data.binding };
+      if (action === "pause") payload.paused = !data.paused;
+      await call(action, payload);
+      await refresh();
+      return;
+    }
+
     if (action === "connect") return connect();
     if (action === "paste") return paste();
     if (action === "tab") return review(id);
@@ -295,13 +605,13 @@ export function createOutlook({
     if (action === "clear") {
       if (
         !confirm(
-          "Clear saved mail suggestions, original links and evidence? Adopted tasks and timer history stay.",
+          "Clear saved mail suggestions, original links and evidence? Adopted tasks and timer history stay. Outlook sync will pause.",
         )
       )
         return;
       await call("clear");
       await refresh();
-      settings();
+      returnToCard();
       return toast("Mail details cleared.");
     }
     if (action === "ignore" || action === "undo") {
@@ -320,6 +630,7 @@ export function createOutlook({
     }
   }
   async function submit(form, fields) {
+    if (form.id === "mailSources") return saveSources(form);
     if (form.id === "mailPaste") {
       if (!fields.sent) fields.sent = null;
       const { ids } = await call("paste", fields);
@@ -342,7 +653,10 @@ export function createOutlook({
   }
   function cleanup() {
     request++;
-    if (dialog.querySelector(".mailStack, #mailPaste")) {
+    clearTimeout(monitor);
+    if (
+      dialog.querySelector(".mailStack, #mailPaste, #mailSources, #outlookCard")
+    ) {
       dialog.querySelector(".dialogBody")?.replaceChildren();
     }
   }
