@@ -399,7 +399,11 @@ def reports(s, now):
             if s["term"]
             else []
         )
-        titles = [s["tasks"][p["id"]]["title"] for p in summary["picks"][:3]]
+        titles = [
+            s["tasks"][p["id"]]["title"]
+            for p in summary["picks"]
+            if not s["tasks"][p["id"]].get("privateStudy")
+        ][:3]
         text = [
             f"{summary['done']}/{summary['total']} weekly tasks complete. {summary['week']} min focused this week."
         ]

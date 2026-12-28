@@ -1,0 +1,300 @@
+"""Local, explicitly reviewed course mail. No mailbox content in /api/state."""
+
+import time
+from datetime import date, datetime
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import Field, ValidationError
+
+from . import connections as conn
+from . import mail_extract as extract
+from . import mail_store as mail
+from . import updates
+from .store import db, reminders
+from .tasks import Task, WeekChoice, choose_in, save_in
+from .timetable import Model
+
+
+def local(request: Request):
+    if (
+        request.headers.get("origin") != conn.ORIGIN
+        or request.headers.get("x-nortivation") != "1"
+    ):
+        raise HTTPException(403, "Open the local planner.")
+    if request.headers.get("content-type", "").split(";")[0] != "application/json":
+        raise HTTPException(415, "Use the planner form.")
+    limit = 240000 if request.url.path.endswith("/paste") else 32000
+    if int(request.headers.get("content-length", "0")) > limit:
+        raise HTTPException(413, "Shorten the message or settings.")
+
+
+router = APIRouter(prefix="/api/outlook", dependencies=[Depends(local)])
+
+
+def stamp():
+    return int(time.time())
+
+
+class Paste(Model):
+    body: str = Field(min_length=1, max_length=extract.MAX_TEXT)
+    subject: str = Field(default="", max_length=200)
+    course: str = Field(default="", max_length=60)
+    section: str = Field(default="", max_length=50)
+    sent: datetime | None = None
+    type: Literal["course", "opportunity"] = "course"
+
+
+class Target(Model):
+    id: str = Field(pattern=r"^[0-9a-f]{24}$")
+
+
+class Action(Target):
+    action: Literal["confirm", "ignore", "undo", "add"]
+    week: date | None = None
+    title: str = Field(default="", max_length=200)
+    course: str = Field(default="", max_length=60)
+    section: str = Field(default="", max_length=50)
+    day: date | None = None
+    due: datetime | None = None
+    proposed: str = Field(default="", max_length=90)
+    choice: Literal["", "canvas", "local"] = ""
+    version: str = Field(default="", max_length=24)
+
+
+def campus_time(value, zone):
+    if not value:
+        return None
+    if not 1970 < value.year < 2100:
+        raise HTTPException(422, "Choose a year between 1971 and 2099.")
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=ZoneInfo(zone))
+        if value.utcoffset() != value.replace(fold=1).utcoffset():
+            raise HTTPException(
+                422, "This local time is skipped or repeated. Check the clock change."
+            )
+    return int(value.timestamp())
+
+
+def find(s, uid):
+    item = mail.workspace(s)["items"].get(uid)
+    if not item:
+        raise HTTPException(404, "This suggestion is no longer available.")
+    return item
+
+
+@router.post("/overview")
+def overview():
+    with db() as s:
+        box = mail.workspace(s)
+        mail.purge(box, stamp())
+        rows = mail.listed(s)
+        return dict(
+            items=rows,
+            review=sum(r["state"] in ("review", "conflict") for r in rows),
+            daily=box.get("daily"),
+            connected=False,
+            configured=False,
+        )
+
+
+@router.post("/paste")
+def paste(data: Paste):
+    with db() as s:
+        zone = s["zone"]
+        term = s.get("term")
+        context = mail.offering(s)
+    sent = campus_time(data.sent, zone)
+    rule = dict(
+        course=data.course or ("Opportunities" if data.type == "opportunity" else ""),
+        section=data.section,
+        type=data.type,
+    )
+    rows = extract.extract(
+        data.body,
+        data.subject,
+        rule,
+        sent,
+        term,
+        zone,
+        trusted=False,
+        opportunities=data.type == "opportunity",
+    )
+    if not rows:
+        return {"ids": []}
+    with db() as s:
+        if mail.offering(s) != context:
+            raise HTTPException(
+                409, "Your timetable changed. Review the new dates first."
+            )
+        ids = mail.record(
+            s,
+            rows,
+            scope="paste",
+            message=mail.key("paste", rule, sent, rows),
+            stamp=stamp(),
+        )
+    return {"ids": ids}
+
+
+def version(item, row):
+    return mail.key(
+        item["refs"][-1]["revision"],
+        row["canvasId"],
+        row["canvasDue"],
+        item.get("edit"),
+        row["state"] == "ignored",
+    )
+
+
+@router.post("/detail")
+def detail(data: Target):
+    with db() as s:
+        item = find(s, data.id)
+        row = mail.resolve(s, item)
+        row["version"] = version(item, row)
+        row["evidence"] = [
+            {k: r.get(k) for k in ("sent", "quote", "proposed", "due", "sender")}
+            for r in reversed(item["refs"])
+        ]
+        row["canUndo"] = bool(item.get("edit") or row["state"] == "ignored")
+        row.pop("canvas", None)
+        return row
+
+
+def confirm(s, item, row, data):
+    matched = s["tasks"].get(row["canvasId"])
+    fields = dict(
+        title=data.title or row["title"],
+        course=data.course or row["course"],
+        section=data.section if "section" in data.model_fields_set else row["section"],
+        proposed=data.proposed or row["proposed"],
+    )
+    if not fields["course"]:
+        raise HTTPException(422, "Confirm a course or source.")
+    if not all(not value or value.isprintable() for value in fields.values()):
+        raise HTTPException(422, "Use short single-line values.")
+    if row["editable"]:
+        due = (
+            campus_time(data.due, s["zone"])
+            if "due" in data.model_fields_set
+            else row["due"]
+        )
+        if matched and due != row["canvasDue"] and not data.choice:
+            raise HTTPException(409, "Choose which deadline to use in your planner.")
+        if matched and data.choice == "canvas":
+            due = row["canvasDue"]
+        fields.update(
+            due=due,
+            day=datetime.fromtimestamp(due, ZoneInfo(s["zone"])).date().isoformat()
+            if due
+            else "",
+            zone=s["zone"],
+        )
+        if item["task"] and item["task"] in s["tasks"]:
+            task = s["tasks"][item["task"]]
+            if task["source"] == "Canvas":
+                apply_deadline(task, due)
+            else:
+                task.update(title=fields["title"], course=fields["course"], due=due)
+            reminders(s)
+    else:
+        day = data.day or (date.fromisoformat(row["day"]) if row["day"] else None)
+        term = s["term"]
+        links = (
+            updates.match_classes(
+                term, fields["course"], updates.sections(fields["section"]), day, None
+            )
+            if day
+            else []
+        )
+        if term and term.get("meetings"):
+            if len(links) != 1:
+                raise HTTPException(
+                    422, "Choose one real class date and section from your timetable."
+                )
+            m = term["meetings"][links[0]["index"]]
+            fields.update(
+                prior=f"{m['start']}–{m['end']} {m['room']}".strip(),
+                section=m["section"],
+            )
+        fields.update(links=links, day=day.isoformat() if day else "")
+    item["edit"] = dict(
+        fields=fields, signature=mail.signature(item, matched), term=mail.offering(s)
+    )
+
+
+def apply_deadline(task, due):
+    original = task.get("canvasDue", task["due"])
+    if due == original:
+        task.pop("canvasDue", None)
+        if not task.get("localTitle"):
+            task.pop("privateStudy", None)
+    else:
+        task.update(canvasDue=original, privateStudy=True)
+    task["due"] = due
+
+
+def adopt(s, item, row, week):
+    if (
+        not week
+        or not row["editable"]
+        or row["state"] not in ("ready", "confirmed", "adopted")
+    ):
+        raise HTTPException(409, "Review and confirm this item before choosing a week.")
+    tid = row["task"]
+    if not tid:
+        try:
+            data = Task(
+                title=row["title"],
+                course=row["course"],
+                due=datetime.fromtimestamp(row["due"], ZoneInfo(s["zone"]))
+                if row["due"]
+                else None,
+            )
+        except (ValidationError, ValueError, OverflowError):
+            raise HTTPException(
+                422, "Edit the title, course or deadline before adding."
+            ) from None
+        tid = save_in(s, data, private=True)
+    elif s["tasks"][tid]["source"] == "Canvas":
+        task = s["tasks"][tid]
+        task["mailPicked"] = True
+        if item.get("edit"):
+            apply_deadline(task, row["due"])
+    choose_in(s, WeekChoice(task=tid, week=week, selected=True))
+    item["task"] = tid
+    reminders(s)
+    return tid
+
+
+@router.post("/action")
+def action(data: Action):
+    with db() as s:
+        box = mail.workspace(s)
+        item = find(s, data.id)
+        row = mail.resolve(s, item)
+        if data.version and data.version != version(item, row):
+            raise HTTPException(
+                409, "The sources changed. Reopen this item to review it."
+            )
+        if data.action == "ignore":
+            box["ignored"][data.id] = dict(at=stamp(), scope=item["scope"])
+        elif data.action == "undo":
+            if not box["ignored"].pop(data.id, None):
+                item.pop("edit", None)
+        elif row["state"] == "ignored":
+            raise HTTPException(409, "Restore this item before using it.")
+        elif data.action == "confirm":
+            confirm(s, item, row, data)
+        else:
+            return {"task": adopt(s, item, row, data.week)}
+        return {"state": mail.resolve(s, item)["state"]}
+
+
+@router.post("/clear")
+def clear():
+    with db() as s:
+        mail.clear_sources(s, include_paste=True)
+    return True

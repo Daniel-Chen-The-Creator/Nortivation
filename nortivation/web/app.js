@@ -207,7 +207,7 @@ function notify() {
   )
     return;
   const items = live.alerts.filter(
-    (a) => !a.read && a.at > Number(localStorage.desktop),
+    (a) => !a.localOnly && !a.read && a.at > Number(localStorage.desktop),
   );
   if (items.length) {
     const a = items[0];
@@ -1870,6 +1870,7 @@ function alerts() {
 function planningTasks() {
   return open()
     .filter((t) => {
+      if (t.privateStudy) return false;
       if (t.source !== "Canvas" || !s.term?.meetings.length) return true;
       const d = dueDay(t);
       return (
@@ -1898,7 +1899,9 @@ function study() {
 function promptText() {
   const busy = days.flatMap((_, i) => {
     let d = plus(today, i);
-    return schedule(d).map((m) => d + " " + m.start + "–" + m.end);
+    return schedule(d)
+      .filter((m) => !m.task?.privateStudy)
+      .map((m) => d + " " + m.start + "–" + m.end);
   });
   return `Create a realistic seven-day study plan starting ${now} with at most ${$("#budget").value} minutes per day. Use 25-minute blocks, avoid the busy times, prioritize deadlines and flag overdue or infeasible tasks. Busy times: ${busy.join(", ")}. Task deadlines:\n${planningTasks()
     .map((t, i) => "#" + (i + 1) + " " + (t.due ? local(t.due) : "unscheduled"))

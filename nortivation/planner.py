@@ -34,7 +34,11 @@ def data(s, now=None):
     zone = ZoneInfo(s["zone"])
     now = now or datetime.now(zone)
     tasks = sorted(
-        (t for t in active_tasks(s, zone) if not t["done"]),
+        (
+            t
+            for t in active_tasks(s, zone)
+            if not t["done"] and not t.get("privateStudy")
+        ),
         key=lambda t: (
             (2, 0)
             if not t["due"]
@@ -51,6 +55,7 @@ def data(s, now=None):
         if (
             b
             and not t["done"]
+            and not t.get("privateStudy")
             and 0 <= (date.fromisoformat(b["day"]) - now.date()).days < 7
         ):
             blocks.append([b["day"], b["start"], b["end"]])
@@ -166,7 +171,7 @@ def task_weeks(task, zone):
         for value in (task.get("week"), (task.get("block") or {}).get("day")):
             if value:
                 weeks.add(monday(date.fromisoformat(value)).isoformat())
-        if task.get("due"):
+        if task.get("due") and not task.get("picksOnly"):
             day = datetime.fromtimestamp(task["due"], zone).date()
             weeks.add(monday(day).isoformat())
     for week, selected in task.get("weekPicks", {}).items():

@@ -1,0 +1,393 @@
+"""Private course-mail records. Use only inside the caller's SQLite transaction."""
+
+import json
+import re
+import secrets
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from . import mail_extract as extract
+from . import updates
+from .connections import fingerprint
+
+RETENTION = 30 * 86400
+
+
+def key(*fields):
+    return fingerprint(json.dumps(fields, sort_keys=True, separators=(",", ":")))
+
+
+def workspace(s):
+    box = s.outlook
+    if not box:
+        box.update(schema=1, items={}, messages={}, ignored={}, generation=0)
+    return box
+
+
+def offering(s):
+    return key(s.get("term"), s["zone"])
+
+
+def normal(text):
+    text = extract.SECTION.sub("", text)
+    return " ".join(re.findall(r"[a-z]+|\d+", text.casefold()))
+
+
+def item_key(scope, term, row):
+    kind = row["kind"]
+    if row["canvas"]:
+        target = row["canvas"]
+    elif kind in extract.TASKS or kind in ("Prepare", "Reading"):
+        target = (normal(row["title"]), row["day"] or row["sent"])
+    else:
+        target = row["day"] or key(row["quote"], row["sent"])
+    return key(
+        scope,
+        term,
+        normal(row["course"]),
+        row["section"].replace(" ", "").upper(),
+        kind,
+        target,
+    )
+
+
+def record(s, rows, *, scope, message, stamp, version="", link="", modified=0):
+    """Merge equivalent evidence independent of arrival order. link is sealed."""
+    box = workspace(s)
+    term = offering(s)
+    added = []
+    for row in rows:
+        uid = item_key(scope, term, row)
+        if uid in box["ignored"] and uid not in box["items"]:
+            continue
+        item = box["items"].setdefault(
+            uid, dict(id=uid, scope=scope, term=term, created=stamp, refs=[], task="")
+        )
+        revision = key(
+            row["quote"], row["due"], row["proposed"], row["day"], row["links"]
+        )
+        source = dict(
+            message=message,
+            version=version,
+            revision=revision,
+            sent=row["sent"],
+            modified=modified,
+            quote=row["quote"],
+            due=row["due"],
+            proposed=row["proposed"],
+            link=link,
+        )
+        refs = item["refs"]
+        duplicate = next(
+            (r for r in refs if r["message"] == message and r["revision"] == revision),
+            None,
+        )
+        if duplicate:
+            # Read state and server changeKey are not new coursework.
+            duplicate["version"] = version
+            if link:
+                duplicate["link"] = link
+        else:
+            refs.append(source)
+            refs.sort(
+                key=lambda r: (
+                    r["sent"] or 0,
+                    r["modified"],
+                    r["revision"],
+                    r["message"],
+                )
+            )
+            del refs[:-5]
+            if refs[-1] is source:
+                item["data"] = {k: v for k, v in row.items() if k != "quote"}
+        added.append(uid)
+    return list(dict.fromkeys(added))
+
+
+def remove_message(box, message):
+    """A move or deletion retracts evidence, never the user's task or history."""
+    for uid, item in list(box["items"].items()):
+        refs = item["refs"]
+        kept = [r for r in refs if r["message"] != message]
+        if len(kept) == len(refs):
+            continue
+        if not kept:
+            del box["items"][uid]
+            continue
+        if refs[-1] not in kept:
+            item.pop("edit", None)
+            item["data"].update(
+                review=True,
+                reason="Latest message is no longer in the Inbox",
+                due=kept[-1]["due"],
+                proposed=kept[-1]["proposed"],
+                links=[],
+            )
+        item["refs"] = kept
+    box["messages"].pop(message, None)
+
+
+def clear_sources(s, *, include_paste=False, forget_ignored=False):
+    box = workspace(s)
+    for uid, item in list(box["items"].items()):
+        if include_paste or item["scope"] != "paste":
+            del box["items"][uid]
+    box["messages"] = {}
+    if forget_ignored:
+        box["ignored"] = {
+            uid: v
+            for uid, v in box["ignored"].items()
+            if not include_paste and v["scope"] == "paste"
+        }
+    for name in (
+        "cursor",
+        "progress",
+        "daily",
+        "rebuilding",
+        "retry",
+        "attempts",
+        "synced",
+        "started",
+    ):
+        box.pop(name, None)
+    box["generation"] += 1
+
+
+def purge(box, now):
+    for uid, item in list(box["items"].items()):
+        if now - item["created"] >= RETENTION and (
+            not item.get("task") or uid in box["ignored"]
+        ):
+            del box["items"][uid]
+    for uid, marker in list(box["ignored"].items()):
+        # Keep a content-free tombstone through the maximum backfill window.
+        if now - marker["at"] > RETENTION + 86400 and uid not in box["items"]:
+            del box["ignored"][uid]
+    for uid, meta in list(box["messages"].items()):
+        if now - meta["at"] > RETENTION + 86400:
+            del box["messages"][uid]
+
+
+def canvas_match(s, row):
+    """Require a compatible offering and section even for a canonical assignment."""
+    if row["kind"] != "Assignment" or not row["course"]:
+        return None
+    term = s.get("term")
+    ids = (
+        {c["id"] for c in updates.timetable_courses(s)}
+        if term and term["meetings"]
+        else None
+    )
+    section = extract.sections(row["section"])
+    matches = []
+    for task in s["tasks"].values():
+        if task["source"] != "Canvas" or not updates.same_course(
+            row["course"], task["course"]
+        ):
+            continue
+        cid = re.match(r"canvas-(\d+)-", task["id"])
+        if ids is not None and (not cid or int(cid[1]) not in ids):
+            continue
+        target = extract.sections(task["title"] + " " + task["course"])
+        if target and section and target.isdisjoint(section):
+            continue
+        remote = task.get("canvasDue", task.get("due"))
+        if (
+            term
+            and remote
+            and not term["start"]
+            <= datetime.fromtimestamp(remote, ZoneInfo(s["zone"])).date().isoformat()
+            <= term["end"]
+        ):
+            continue
+        if row["canvas"]:
+            if task["id"] == row["canvas"]:
+                return task
+            continue
+        # A title alone never merges exercises from different days.
+        if not remote or not row["due"] or not normal(row["title"]):
+            continue
+        zone = ZoneInfo(s["zone"])
+        if (
+            datetime.fromtimestamp(remote, zone).date()
+            != datetime.fromtimestamp(row["due"], zone).date()
+        ):
+            continue
+        if normal(task["title"]) == normal(row["title"]):
+            matches.append(task)
+    return matches[0] if len(matches) == 1 else None
+
+
+def signature(item, match):
+    return key(
+        sorted({r["revision"] for r in item["refs"]}),
+        (match["id"], match.get("canvasDue", match.get("due"))) if match else None,
+    )
+
+
+def resolve(s, item):
+    """Re-evaluate provenance on access, including a later Canvas sync."""
+    row = item["data"].copy()
+    current = item["term"] == offering(s)
+    match = canvas_match(s, row) if current else None
+    edit = item.get("edit")
+    approved = (
+        edit
+        and edit["signature"] == signature(item, match)
+        and edit["term"] == offering(s)
+    )
+    if approved:
+        row.update(edit["fields"])
+    task = s["tasks"].get(item.get("task")) or match
+    remote = match.get("canvasDue", match.get("due")) if match else None
+    if item["id"] in workspace(s)["ignored"]:
+        status = "ignored"
+    elif not current and not approved and row["kind"] != "Opportunity":
+        status = "review"
+        row["reason"] = "Timetable or time zone changed"
+    elif not approved and (
+        (match and row["due"] and remote != row["due"])
+        or len(
+            {
+                (r["due"], r["proposed"]) if not r["due"] else (r["due"], "")
+                for r in item["refs"]
+            }
+        )
+        > 1
+        or item.get("edit")
+    ):
+        status = "conflict"
+        row["reason"] = "Compare revisions and confirm the correct value"
+    elif not approved and row["review"]:
+        status = "review"
+    elif item["task"] and task:
+        status = "adopted"
+    elif approved:
+        status = "confirmed"
+    else:
+        status = "ready"
+    if status in ("ignored", "review", "conflict"):
+        row["links"] = []
+    if approved:
+        row["reason"] = "Confirmed locally"
+    row.update(
+        id=item["id"],
+        state=status,
+        provider="Paste" if item["scope"] == "paste" else "Outlook",
+        task=task["id"] if task else "",
+        canvasId=match["id"] if match else "",
+        canvasDue=remote,
+        editable=row["kind"] in extract.TASKS,
+    )
+    return row
+
+
+def listed(s):
+    result = []
+    for item in workspace(s)["items"].values():
+        row = resolve(s, item)
+        result.append(
+            {
+                k: row[k]
+                for k in (
+                    "id",
+                    "kind",
+                    "course",
+                    "section",
+                    "day",
+                    "zone",
+                    "due",
+                    "title",
+                    "provider",
+                    "state",
+                    "links",
+                    "task",
+                    "canvasId",
+                    "editable",
+                )
+            }
+        )
+    return sorted(result, key=lambda x: (x["day"] or "9999", x["title"], x["id"]))
+
+
+def rekey(s, old, new):
+    for entry in [s["focus"].get("active"), *s["focus"]["history"]]:
+        if entry and entry.get("task") == old:
+            entry["task"] = new
+    for plan in s.get("weekPlans", {}).values():
+        for block in plan["slots"] + plan["missing"]:
+            if block["task"] == old:
+                block["task"] = new
+    for alert in s["alerts"] + s["pending"]:
+        if alert.get("task") == old:
+            alert["task"] = new
+            alert["key"] = new + alert["key"][len(old) :]
+    for k, stamp in list(s["sent"].items()):
+        if k.startswith(old + ":"):
+            s["sent"].setdefault(new + k[len(old) :], stamp)
+            del s["sent"][k]
+    for item in workspace(s)["items"].values():
+        if item["task"] == old:
+            item["task"] = new
+
+
+def preserve_picks(s, old, *, different=False):
+    """Detach an adopted Canvas task when that remote row goes away."""
+    for tid, task in old.items():
+        if (
+            task["source"] != "Canvas"
+            or not task.get("mailPicked")
+            or (tid in s["tasks"] and not different)
+        ):
+            continue
+        new = secrets.token_hex(12)
+        local = {
+            k: v
+            for k, v in task.items()
+            if k not in ("url", "submissionStatus", "mailPicked", "canvasDue")
+        }
+        local.update(
+            id=new,
+            source="local",
+            url="",
+            submitted=False,
+            checked=task["done"],
+            privateStudy=True,
+            picksOnly=True,
+            week=None,
+        )
+        s["tasks"][new] = local
+        rekey(s, tid, new)
+
+
+def reconcile_picks(s, old, source_changed):
+    """Keep one task and its timer if Canvas publishes after mail adoption."""
+    if not hasattr(s, "outlook"):
+        return
+    preserve_picks(s, old, different=source_changed)
+    if not s.outlook:
+        return
+    for item in workspace(s)["items"].values():
+        task = s["tasks"].get(item["task"])
+        if not task or task["source"] != "local" or item["term"] != offering(s):
+            continue
+        match = canvas_match(s, item["data"])
+        if not match or match.get("mailPicked"):
+            continue
+        for name in ("estimatedHours", "weight", "priority", "block"):
+            if task.get(name) is not None and name not in match:
+                match[name] = task[name]
+        match.setdefault("weekPicks", {}).update(task.get("weekPicks", {}))
+        match["checked"] = task["checked"] or match["checked"]
+        match["done"] = match["checked"] or match["submitted"]
+        match["mailPicked"] = True
+        if task.get("due") != match.get("due"):
+            match["canvasDue"] = match["due"]
+            match["due"] = task.get("due")
+            match["privateStudy"] = True
+        if task["title"] != item["data"]["title"]:
+            match["localTitle"] = task["title"]
+            match["title"] = task["title"]
+            match["privateStudy"] = True
+        del s["tasks"][task["id"]]
+        rekey(s, task["id"], match["id"])
