@@ -527,8 +527,8 @@ export function createOutlook({
   function editFields(r) {
     const time = r.due ? local(r.due) : "";
     return `<form id="mailEdit" data-id="${r.id}" data-version="${r.version}" autocomplete="off">
-      <label>Title<input name="title" required maxlength="200" value="${esc(r.title)}"></label>
-      <div class="mailColumns"><label>Course or source<input name="course" required list="mailCourses" maxlength="60" value="${esc(r.course)}"></label>
+      <label>Title<input name="title" required maxlength="200" value="${esc(r.plannerTitle || r.title)}"></label>
+      <div class="mailColumns"><label>Course or source<input name="course" required list="mailCourses" maxlength="60" value="${esc(r.plannerCourse || r.course)}"></label>
       <label>Section<input name="section" maxlength="50" value="${esc(r.section)}" placeholder="TUT0101"></label></div>${courseList()}
       ${
         r.editable
@@ -566,6 +566,7 @@ export function createOutlook({
       <div class="mailFacts">
         ${r.prior ? `<p><b>Originally</b> ${esc(r.prior)}</p>` : ""}
         ${r.canvasId ? `<p><b>Quercus</b> ${fmt(r.canvasDue)} · ${esc(state().zone)}</p>` : ""}
+        ${r.plannerTitle && r.plannerDue !== r.due ? `<p><b>In your planner</b> ${fmt(r.plannerDue)} · ${esc(state().zone)}</p>` : ""}
         ${r.proposed ? `<p><b>Reported</b> ${esc(r.proposed)}</p>` : ""}
         ${r.materials ? `<p><b>Materials</b> ${esc(r.materials)}</p>` : ""}
         <p><b>${r.editable ? "Deadline" : "Class date"}</b> ${r.due ? fmt(r.due) + " · " + esc(state().zone) : esc(r.day || "Not specified")}</p>

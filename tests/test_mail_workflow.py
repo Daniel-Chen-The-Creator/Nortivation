@@ -577,3 +577,103 @@ class Revisions(MailCase):
         self.assertEqual(row["canvasId"], "canvas-8-11")
         self.assertEqual(row["state"], "conflict")
         self.assertEqual(row["due"], epoch("2027-01-15T18:00"))
+
+
+class SurvivingChoices(MailCase):
+    def test_range_rebuild_receives_latest_first_and_keeps_the_only_pick(self):
+        (uid,) = self.record("Problem Set 2 due Jan 15 at 5 pm.", message="first")
+        task = self.call("action", id=uid, action="add", week="2027-01-11")["task"]
+        new = "Problem Set 2 extended from Jan 15 to Jan 22 at 6 pm."
+        self.record(new, message="new", sent=SENT + 100)
+        self.call("action", id=uid, action="confirm")
+        self.call("clear")
+        (uid,) = self.record(new, message="new", sent=SENT + 100)
+        self.call("action", id=uid, action="add", week="2027-01-18")
+        self.assertEqual(list(self.state()["tasks"]), [task])
+        self.assertEqual(self.state()["taskWeeks"][task], ["2027-01-11", "2027-01-18"])
+
+    def test_late_canvas_can_match_adopted_task_without_recovering_cleared_evidence(
+        self,
+    ):
+        _, uid = self.record()
+        task = self.call("action", id=uid, action="add", week="2027-01-04")["task"]
+        with store.db() as s:
+            s["focus"]["history"].append(
+                dict(task=task, duration=200, privateStudy=True)
+            )
+        self.call("clear")
+        self.canvas(assignment(due="2027-01-15T17:00"))
+        saved = self.state()
+        self.assertEqual(list(saved["tasks"]), ["canvas-8-11"])
+        self.assertEqual(saved["focus"]["history"][0]["task"], "canvas-8-11")
+        self.assertEqual(saved["taskWeeks"]["canvas-8-11"], ["2027-01-04"])
+        self.assertFalse(self.call("overview")["items"])
+        with store.db() as s:
+            self.assertNotIn("Problem Set", str(s.outlook))
+            self.assertNotIn("ABC123", str(s.outlook))
+
+    def test_private_course_selection_cannot_attach_to_a_different_section_after_removal(
+        self,
+    ):
+        (uid,) = self.record(
+            "Problem Set 2 due Jan 15 at 5 pm.", rule=dict(RULE, section="TUT0101")
+        )
+        self.call("action", id=uid, action="add", week="2027-01-04")
+        self.call("clear")
+        self.canvas(assignment(due="2027-01-15T17:00", course="ABC123 TUT0201"))
+        self.assertEqual(len(self.state()["tasks"]), 2)
+
+    def test_purge_expires_each_unadopted_excerpt_even_when_new_notice_exists(self):
+        (uid,) = self.record("Problem Set 2 due Jan 15 at 5 pm.", message="old")
+        rows = mail_extract.extract(
+            "Problem Set 2 due Jan 15 at 6 pm.",
+            "",
+            RULE,
+            SENT + 3600,
+            winter(),
+            ZONE,
+            trusted=True,
+        )
+        with store.db() as s:
+            mail_store.record(
+                s, rows, scope="account", message="new", stamp=SENT + 3600
+            )
+            mail_store.purge(s.outlook, SENT + mail_store.RETENTION)
+            item = s.outlook["items"][uid]
+            self.assertEqual([r["message"] for r in item["refs"]], ["new"])
+            self.assertNotIn("5 pm", str(s.outlook))
+            mail_store.purge(s.outlook, SENT + mail_store.RETENTION + 3600)
+            self.assertNotIn(uid, s.outlook["items"])
+
+    def test_modified_local_deadline_after_move_needs_explicit_review(self):
+        _, uid = self.record()
+        tid = self.call("action", id=uid, action="add", week="2027-01-11")["task"]
+        self.client.post(
+            "/api/tasks/" + tid,
+            json=dict(title="Student title", course="ABC123", due="2027-01-15T14:00"),
+        ).raise_for_status()
+        self.call("clear")
+        self.record("Problem Set 2 due Jan 15 at 6 pm.")
+        detail = self.call("detail", id=uid)
+        self.assertEqual(detail["state"], "conflict")
+        self.assertEqual(detail["plannerDue"], epoch("2027-01-15T14:00"))
+        self.call("action", id=uid, action="confirm")
+        self.assertEqual(self.state()["tasks"][tid]["title"], "Student title")
+        self.assertEqual(self.state()["tasks"][tid]["due"], epoch("2027-01-15T18:00"))
+
+    def test_shared_canvas_assignment_never_combines_paste_and_inbox_proof(self):
+        self.canvas(assignment(due="2027-01-15T17:00"))
+        _, paste = self.paste()
+        self.call("action", id=paste, action="confirm")
+        self.call("action", id=paste, action="add", week="2027-01-11")
+        _, inbox = self.record()
+        self.assertNotEqual(inbox, paste)
+        self.call("action", id=inbox, action="add", week="2027-01-04")
+        with store.db() as s:
+            mail_store.clear_sources(s, forget_ignored=True)
+        _, again = self.record()
+        self.assertEqual(again, inbox)
+        self.assertEqual(self.call("detail", id=paste)["provider"], "Paste")
+        self.assertEqual(self.call("detail", id=inbox)["provider"], "Outlook")
+        self.assertEqual(len(self.call("detail", id=paste)["evidence"]), 1)
+        self.assertEqual(len(self.state()["tasks"]), 1)

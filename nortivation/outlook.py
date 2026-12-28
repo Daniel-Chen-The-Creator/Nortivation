@@ -340,6 +340,13 @@ def detail(data: Target):
     with db() as s:
         item = find(s, data.id)
         row = mail.resolve(s, item)
+        task = s["tasks"].get(item["task"])
+        if task and task["source"] == "local":
+            row.update(
+                plannerDue=task["due"],
+                plannerTitle=task["title"],
+                plannerCourse=task["course"],
+            )
         row["evidence"] = [
             {k: r.get(k) for k in ("sent", "quote", "proposed", "due", "sender")}
             for r in reversed(item["refs"])
@@ -399,9 +406,12 @@ def undo_confirmation(s, item):
 def confirm(s, item, row, data):
     affected = None
     matched = s["tasks"].get(row["canvasId"])
+    saved = s["tasks"].get(item["task"], {})
+    if saved.get("source") != "local":
+        saved = {}
     fields = dict(
-        title=data.title or row["title"],
-        course=data.course or row["course"],
+        title=data.title or saved.get("title") or row["title"],
+        course=data.course or saved.get("course") or row["course"],
         section=data.section if "section" in data.model_fields_set else row["section"],
         proposed=data.proposed or row["proposed"],
     )
@@ -436,7 +446,7 @@ def confirm(s, item, row, data):
             item["task"] = matched["id"]
             matched["mailPicked"] = True
             mail.bind_school(s, item)
-            mail.workspace(s).setdefault("adopted", {})[item["id"]] = matched["id"]
+            mail.remember_choice(s, item)
         if item["task"] and item["task"] in s["tasks"]:
             task = s["tasks"][item["task"]]
             affected = task, reviewed_fields(task)
@@ -516,7 +526,7 @@ def adopt(s, item, row, week):
             remember_change(item["edit"], task, before)
     choose_in(s, WeekChoice(task=tid, week=week, selected=True))
     item["task"] = tid
-    mail.workspace(s).setdefault("adopted", {})[item["id"]] = tid
+    mail.remember_choice(s, item)
     reminders(s)
     return tid
 

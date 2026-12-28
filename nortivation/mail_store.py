@@ -87,6 +87,11 @@ class EvidenceIndex:
         self.scope = scope
         self.term = offering(s)
         self.items = workspace(s)["items"]
+        self.retained = {
+            alias: saved["id"]
+            for saved in workspace(s).get("choices", {}).values()
+            for alias in saved["aliases"]
+        }
         self.keys = {}
         self.messages = {}
         for item in self.items.values():
@@ -138,7 +143,7 @@ class EvidenceIndex:
         if len(candidates) > 1:
             row.update(review=True, reason="Several assignments match this notice")
             return key("ambiguous", primary)
-        return primary
+        return self.retained.get(primary, primary)
 
 
 def record(
@@ -188,6 +193,7 @@ def record(
             row["canvas"],
         )
         source = dict(
+            at=stamp,
             message=message,
             sender=sender,
             version=version,
@@ -229,6 +235,8 @@ def record(
             if refs[-1] is source and uid not in box["ignored"]:
                 item["created"] = stamp
             index.track(item)
+            if item["task"]:
+                remember_choice(s, item)
         added.append(uid)
     return list(dict.fromkeys(added))
 
@@ -250,6 +258,7 @@ def remove_message(box, message, *, keep=(), index=None):
         if refs[-1] not in kept:
             item.pop("edit", None)
             item["data"] = kept[-1].pop("facts", item["data"])
+            item["created"] = kept[-1].get("at", item["created"])
             item["data"].update(
                 review=True,
                 reason="Latest message is no longer in the Inbox",
@@ -298,17 +307,25 @@ def clear_sources(s, *, include_paste=False, forget_ignored=False):
 
 
 def purge(box, now):
+    retained = set()
     for uid, item in list(box["items"].items()):
-        if now - item["created"] >= RETENTION and (
-            not item.get("task") or uid in box["ignored"]
-        ):
-            del box["items"][uid]
+        if not item.get("task") or uid in box["ignored"]:
+            if now - item["created"] >= RETENTION:
+                del box["items"][uid]
+                continue
+            item["refs"] = [
+                r
+                for r in item["refs"]
+                if now - r.get("at", item["created"]) < RETENTION
+            ]
+        else:
+            retained.update(r["message"] for r in item["refs"])
     for uid, marker in list(box["ignored"].items()):
         # Keep a content-free tombstone through the maximum backfill window.
         if now - marker["at"] > RETENTION + 86400 and uid not in box["items"]:
             del box["ignored"][uid]
     for uid, meta in list(box["messages"].items()):
-        if now - meta["at"] > RETENTION + 86400:
+        if uid not in retained and now - meta["at"] > RETENTION + 86400:
             del box["messages"][uid]
 
 
@@ -391,6 +408,35 @@ def bind_school(s, item):
     workspace(s).setdefault("schools", {})[item["id"]] = s["baseline"]
 
 
+def remember_choice(s, item):
+    """Keep only opaque assignment keys when the user removes Inbox details."""
+    box = workspace(s)
+    tid = item["task"]
+    box.setdefault("adopted", {})[item["id"]] = tid
+    row = item["data"]
+    if row["kind"] != "Assignment":
+        return
+    if s.get("baseline") and s["auth"].get("canvas"):
+        box.setdefault("schools", {}).setdefault(item["id"], s["baseline"])
+    choice = box.setdefault("choices", {}).setdefault(
+        item["id"],
+        dict(
+            id=item["id"],
+            term=item["term"],
+            aliases=[],
+            title=key(row["title"]),
+            section=key(row["section"]) if row["section"] else "",
+        ),
+    )
+    for facts in revisions(item):
+        if facts["canvas"]:
+            choice["canonical"] = key(facts["canvas"])
+        alias = item_key(item["scope"], item["term"], facts)
+        if alias not in choice["aliases"]:
+            choice["aliases"].append(alias)
+    choice["aliases"] = choice["aliases"][-12:]
+
+
 def signature(item, match):
     return key(
         sorted({r["revision"] for r in item["refs"]}),
@@ -429,6 +475,7 @@ def resolve(s, item, index=None):
         row["reason"] = "Timetable or time zone changed"
     elif not approved and (
         (match and row["due"] and remote != row["due"])
+        or (item["task"] and task and row["due"] and task.get("due") != row["due"])
         or len(
             {
                 (r["due"], r["proposed"]) if not r["due"] else (r["due"], "")
@@ -461,6 +508,7 @@ def resolve(s, item, index=None):
             status,
             task["id"] if task else "",
             task.get("due") if task else None,
+            (task["title"], task["course"]) if task else None,
         ),
         state=status,
         provider="Paste" if item["scope"] == "paste" else "Outlook",
@@ -531,6 +579,9 @@ def relink(s, old, new):
         if new or v != old
     }
     if not new:
+        box["choices"] = {
+            k: v for k, v in box.get("choices", {}).items() if k in box["adopted"]
+        }
         box["schools"] = {
             k: v for k, v in box.get("schools", {}).items() if k in box["adopted"]
         }
@@ -576,28 +627,74 @@ def preserve_picks(s, old, *, different=False):
         rekey(s, tid, new)
 
 
+def retained_match(s, index, task, choice):
+    """After evidence removal, use the task the student kept. Never recreate proof."""
+    if choice["term"] != index.term or not task.get("due"):
+        return None
+    account = workspace(s).get("schools", {}).get(choice["id"])
+    if account and account != s.get("baseline"):
+        return None
+    anchor = choice.get("canonical")
+    if anchor:
+        candidates = (t for tid, t in index.by_id.items() if key(tid) == anchor)
+    else:
+        candidates = index.by_title.get(
+            (normal(task["title"]), index.day(task["due"])), []
+        )
+    matches = []
+    for candidate in candidates:
+        if not updates.same_course(task["course"], candidate["course"]):
+            continue
+        sections = extract.sections(candidate["course"] + " " + candidate["title"])
+        if (
+            sections
+            and choice["section"]
+            and choice["section"] not in {key(x) for x in sections}
+        ):
+            continue
+        # No evidence is left to display a disagreement. Keep separate dates intact.
+        if task["due"] == candidate.get("canvasDue", candidate.get("due")):
+            matches.append(candidate)
+    return matches[0] if len(matches) == 1 else None
+
+
+def merge_pick(s, task, match, title):
+    for name in ("estimatedHours", "weight", "priority", "block"):
+        if task.get(name) is not None and name not in match:
+            match[name] = task[name]
+    match.setdefault("weekPicks", {}).update(task.get("weekPicks", {}))
+    match["checked"] = task["checked"] or match["checked"]
+    match["done"] = match["checked"] or match["submitted"]
+    match["mailPicked"] = True
+    if task.get("due") != match.get("due"):
+        match["canvasDue"] = match["due"]
+        match["due"] = task.get("due")
+        match["privateStudy"] = True
+    if key(task["title"]) != title:
+        match["canvasTitle"] = match["title"]
+        match["localTitle"] = task["title"]
+        match["title"] = task["title"]
+        match["privateStudy"] = True
+    del s["tasks"][task["id"]]
+    rekey(s, task["id"], match["id"])
+
+
 def reconcile_picks(s, old, source_changed):
     """Keep one task and its timer if Canvas publishes after mail adoption."""
     if not hasattr(s, "outlook"):
         return
     preserve_picks(s, old, different=source_changed)
-    if not s.outlook or not s.outlook.get("items"):
+    if not s.outlook or not s.outlook.get("adopted"):
         return
+    box = workspace(s)
     index = CanvasIndex(s)
-    for item in workspace(s)["items"].values():
+    for item in box["items"].values():
         task = s["tasks"].get(item["task"])
         if not task or task["source"] != "local" or item["term"] != index.term:
             continue
         match = for_school(s, item, index)
         if not match or match.get("mailPicked"):
             continue
-        for name in ("estimatedHours", "weight", "priority", "block"):
-            if task.get(name) is not None and name not in match:
-                match[name] = task[name]
-        match.setdefault("weekPicks", {}).update(task.get("weekPicks", {}))
-        match["checked"] = task["checked"] or match["checked"]
-        match["done"] = match["checked"] or match["submitted"]
-        match["mailPicked"] = True
         bind_school(s, item)
         edit = item.get("edit")
         if (
@@ -606,14 +703,13 @@ def reconcile_picks(s, old, source_changed):
             and edit["fields"].get("due") == match.get("due")
         ):
             edit["signature"] = signature(item, match)
-        if task.get("due") != match.get("due"):
-            match["canvasDue"] = match["due"]
-            match["due"] = task.get("due")
-            match["privateStudy"] = True
-        if task["title"] != item["data"]["title"]:
-            match["canvasTitle"] = match["title"]
-            match["localTitle"] = task["title"]
-            match["title"] = task["title"]
-            match["privateStudy"] = True
-        del s["tasks"][task["id"]]
-        rekey(s, task["id"], match["id"])
+        merge_pick(s, task, match, key(item["data"]["title"]))
+    for uid, choice in box.get("choices", {}).items():
+        tid = box["adopted"].get(uid)
+        task = s["tasks"].get(tid)
+        if not task or task["source"] != "local" or choice["id"] in box["items"]:
+            continue
+        match = retained_match(s, index, task, choice)
+        if match and not match.get("mailPicked"):
+            box.setdefault("schools", {})[choice["id"]] = s["baseline"]
+            merge_pick(s, task, match, choice["title"])
