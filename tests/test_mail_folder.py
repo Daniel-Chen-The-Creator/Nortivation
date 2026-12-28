@@ -8,6 +8,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from test_mail_eml import RULE, export
@@ -121,6 +122,40 @@ class FolderSync(unittest.TestCase):
             status = self.check()
         self.assertEqual(status["skipped"], extra)
         self.assertEqual(status["counts"], {"matched": 1, "invalid": 1, "large": 1})
+
+    def test_windows_file_identity_survives_stat_and_fstat_time_differences(self):
+        info = self.put().stat()
+        fields = dict(
+            st_mode=info.st_mode,
+            st_dev=info.st_dev,
+            st_ino=info.st_ino,
+            st_size=info.st_size,
+            st_nlink=1,
+            st_mtime_ns=100,
+            st_birthtime_ns=10,
+            st_ctime_ns=10,
+            st_reparse_tag=0x9000001A,
+        )
+
+        def key(**changes):
+            return folder.entry_key("a.eml", SimpleNamespace(**(fields | changes)))
+
+        with patch.object(folder.os, "name", "nt"):
+            expected = key()
+            self.assertTrue(expected)
+            self.assertEqual(expected, key(st_ctime_ns=200, st_reparse_tag=0))
+            for different in (
+                dict(st_mtime_ns=101),
+                dict(st_size=99999),
+                dict(st_birthtime_ns=30),
+                dict(st_ino=info.st_ino + 1),
+                dict(st_dev=info.st_dev + 1),
+            ):
+                self.assertNotEqual(expected, key(**different))
+            self.assertFalse(key(st_reparse_tag=0xA0000003))
+            self.assertFalse(key(st_nlink=2))
+        with patch.object(folder.os, "name", "posix"):
+            self.assertNotEqual(key(), key(st_ctime_ns=200))
 
     def test_waits_for_download_and_rechecks_modified_files(self):
         path = self.put()

@@ -153,7 +153,14 @@ def opened(folder):
 def entry_key(name, info):
     if not stat.S_ISREG(info.st_mode) or redirected(info) or info.st_nlink != 1:
         return ""
-    return mail.key(name, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    # On Windows, CPython 3.12 stat() reports creation time as ctime while
+    # fstat() can report change time. Both expose the same birth time.
+    stamp = info.st_ctime_ns
+    if os.name == "nt":
+        stamp = getattr(info, "st_birthtime_ns", stamp)
+    return mail.key(
+        name, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, stamp
+    )
 
 
 def read_entry(folder, fd, name, key, size, term, zone):
