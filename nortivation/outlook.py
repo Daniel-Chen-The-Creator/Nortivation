@@ -10,7 +10,7 @@ from pydantic import Field, ValidationError, model_validator
 
 from . import connections as conn
 from . import mail_auth as auth
-from . import mail_digest, mail_sync, updates
+from . import mail_digest, mail_summary, mail_sync, updates
 from . import mail_extract as extract
 from . import mail_graph as graph
 from . import mail_store as mail
@@ -261,8 +261,19 @@ def overview():
             items=rows,
             review=sum(r["state"] in ("review", "conflict") for r in rows),
             daily=mail_digest.visible(box, rows),
+            aiEnabled=mail_summary.enabled(s),
             **connection_view(s, box),
         )
+
+
+@router.post("/summary-settings")
+def summary_settings(data: mail_summary.Preference):
+    return mail_summary.toggle(data)
+
+
+@router.post("/summary")
+def summary(data: mail_summary.Request):
+    return mail_summary.summarize(data)
 
 
 @router.post("/read-brief")

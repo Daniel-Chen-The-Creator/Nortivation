@@ -21,7 +21,15 @@ def main():
     from test_mail_auth import ACCOUNT, CLIENT, GRANT
     from test_mail_graph import DELTA, NOW, body, entry, page
 
-    from nortivation import mail_auth, mail_graph, mail_sync, mail_vault, outlook
+    from nortivation import (
+        chatgpt,
+        mail_auth,
+        mail_graph,
+        mail_sync,
+        mail_vault,
+        outlook,
+        store,
+    )
 
     os.environ["NORTIVATION_OUTLOOK_CLIENT_ID"] = CLIENT
     issuer = Mock()
@@ -29,6 +37,20 @@ def main():
     issuer.acquire_token_silent_with_error.return_value = GRANT
     issuer.get_accounts.return_value = [ACCOUNT]
     cache = {}
+    with store.db() as s:
+        s.update(
+            identity={"provider": "ChatGPT", "label": "Browser test"},
+            aiSession="a" * 32,
+        )
+    chatgpt.file_for("a" * 32).write_text("{}", encoding="utf-8")
+
+    def draft(prompt, session, background):
+        with store.db() as s:
+            background(s)
+        assert not any(
+            token in prompt for token in ("example.org", "ABC123", "TUT0101", "ItemID")
+        )
+        return '{"summary":"Problem Set 2 due Jan 15 at 5 pm","quote":"Problem Set 2 is now due Jan 15 at 5 pm"}'
 
     def inbox(request):
         assert request.method == "GET" and request.url.host == "graph.microsoft.com"
@@ -78,6 +100,7 @@ def main():
         patch.object(mail_vault, "native_read", side_effect=cache.__getitem__),
         patch.object(mail_vault, "native_delete", side_effect=cache.pop),
         patch.object(mail_graph, "transport", side_effect=transport),
+        patch.object(chatgpt, "ask", side_effect=draft),
         patch.object(mail_sync, "clock", return_value=NOW),
         patch.object(outlook, "stamp", return_value=NOW),
     ):

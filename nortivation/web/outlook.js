@@ -77,6 +77,12 @@ export function createOutlook({
     ) {
       dialog.close();
     }
+    if (
+      dialog.open &&
+      !data.aiEnabled &&
+      dialog.querySelector("#mailSummary,#mailDraft")
+    )
+      dialog.close();
     watch();
     return changed;
   }
@@ -222,7 +228,8 @@ export function createOutlook({
       ${
         !data.signingIn && (data.connected || data.items.length)
           ? `<details><summary>Privacy &amp; access</summary>
-        <p>Only local suggestions and short evidence are kept. Nothing is sent, moved or marked as read. Unadopted details expire after 30 days.</p>
+        <p>Only local suggestions and short evidence are kept. No mailbox changes. Unadopted details expire after 30 days.</p>
+        <div class="row wrap">${btn("ai", "Mail summaries · " + (data.aiEnabled ? "On" : "Off"), "outline")}</div>
         <div class="row wrap">
          ${data.connected && !data.authorization ? btn("connect", "Switch account", "text") : ""}
          ${data.items.length || data.synced || data.partial ? btn("clear", "Clear saved mail details", "text") : ""}
@@ -535,6 +542,7 @@ export function createOutlook({
     </form>`;
   }
   async function detail(id) {
+    pendingExcerpt = null;
     const token = ++request;
     const r = await call("detail", { id });
     if (request !== token) return;
@@ -567,6 +575,7 @@ export function createOutlook({
         ${e.link ? link(e.link, "Open in Outlook") : ""}</blockquote>`,
         )
         .join("")}</div>
+      ${r.state !== "ignored" ? `<div class="row wrap">${btn("summarize", "Summarize", "text", id)}<small>${data.aiEnabled ? "Preview before sending" : "AI is off"}</small></div>` : ""}
       ${r.canvasId && state().tasks[r.canvasId]?.url ? link(state().tasks[r.canvasId].url, "Open in Quercus") : ""}
       ${canAdd ? `<div class="row wrap">${btn("add", "Add to this week", "primary", id, "plus")}<small>Week of ${pretty(week())}</small></div>` : ""}
       ${inWeek ? `<div class="row wrap">${button("task", "tasks", "Open task", "outline", r.task)}${button("unpickWeek", "", "Remove from this week", "text", r.task)}</div>` : ""}
@@ -575,7 +584,82 @@ export function createOutlook({
     </article>`,
     );
   }
+  let pendingExcerpt;
+  function aiSettings(id = "") {
+    const available = state().ai.active;
+    modal(
+      "Mail summaries",
+      `<div class="mailUI mailStack">
+      <div><b>${data.aiEnabled ? "Enabled" : "Off by default"}</b>
+      <p>Local rules work without AI. You can choose one short excerpt for ChatGPT to summarize. Nothing is shared automatically.</p></div>
+      <div class="mailFacts"><p>Inspect the masked text before each request. Masking can miss personal facts. Only share material you’re allowed to send. Usage counts toward your connected ChatGPT plan.</p></div>
+      ${!available ? "<p>Connect your ChatGPT plan under AI planner to use summaries. Signing in alone will leave mail summaries off.</p>" : ""}
+      <div class="row wrap">
+        ${available ? btn(data.aiEnabled ? "ai-off" : "ai-on", data.aiEnabled ? "Turn off summaries" : "Enable summaries", "primary", id) : ""}
+        ${id ? btn("detail", "Back to item", "text", id) : btn("card", "Back", "text")}
+      </div>
+    </div>`,
+    );
+  }
+  async function summarize(id, version) {
+    if (!data.aiEnabled) return aiSettings(id);
+    const token = ++request;
+    const preview = await call("summary", { id, version });
+    if (token !== request || !dialog.open || !data.aiEnabled) return;
+    pendingExcerpt = { id, version, receipt: preview.receipt };
+    modal(
+      "Check your excerpt",
+      `<div class="mailUI mailStack" id="mailSummary" data-mail-detail="${id}">
+      <p>This is the only text from the notice that will be sent to ChatGPT. Masked words appear as […]. Check for names or other sensitive details.</p>
+      <div class="mailFacts"><b>Text to send</b><p>${esc(preview.snippet)}</p></div>
+      <small>One request · expires in 5 minutes · no changes to tasks or classes</small>
+      <div class="row wrap">${btn("send-summary", "Send excerpt to ChatGPT", "primary", id)}${btn("detail", "Cancel", "text", id)}</div>
+      <p role="status"></p>
+    </div>`,
+    );
+  }
+  async function sendSummary(id) {
+    if (!pendingExcerpt || pendingExcerpt.id !== id) return;
+    const token = ++request,
+      payload = pendingExcerpt;
+    pendingExcerpt = null;
+    dialog.querySelector("#mailSummary [role=status]").textContent =
+      "Checking the draft against your excerpt…";
+    try {
+      const draft = await call("summary", { ...payload, send: true });
+      if (token !== request || !dialog.open || !data.aiEnabled) return;
+      modal(
+        "Summary draft",
+        `<div class="mailUI mailStack" id="mailDraft" data-mail-detail="${id}">
+        <div><b>ChatGPT · Draft</b><h3>${esc(draft.summary)}</h3></div>
+        <div class="mailEvidence"><b>Check against the evidence</b><blockquote>${esc(draft.quote)}</blockquote></div>
+        <small>This draft is temporary. No change was made to your tasks or calendar.</small>
+        <div>${btn("detail", "Back to item", "outline", id)}</div>
+      </div>`,
+      );
+    } catch (err) {
+      if (token === request && dialog.open) {
+        await detail(id);
+        toast(err.message);
+      }
+    }
+  }
   async function act(action, id, el) {
+    if (action === "ai") return aiSettings();
+    if (action === "ai-on" || action === "ai-off") {
+      await call("summary-settings", {
+        enabled: action === "ai-on",
+        binding: data.binding,
+      });
+      await refresh();
+      if (!dialog.open || !el.isConnected) return;
+      if (id) return detail(id);
+      return returnToCard();
+    }
+    if (action === "summarize")
+      return summarize(id, el.closest("[data-version]").dataset.version);
+    if (action === "send-summary") return sendSummary(id);
+
     if (action === "daily") return daily();
     if (action === "card") return returnToCard();
     if (action === "authorize") {
@@ -659,6 +743,7 @@ export function createOutlook({
   }
   function cleanup() {
     request++;
+    pendingExcerpt = null;
     clearTimeout(monitor);
     if (
       dialog.querySelector(".mailStack, #mailPaste, #mailSources, #outlookCard")

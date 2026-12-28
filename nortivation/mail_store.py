@@ -166,6 +166,7 @@ def clear_sources(s, *, include_paste=False, forget_ignored=False):
     for name in (
         "cursor",
         "progress",
+        "preview",
         "daily",
         "rebuilding",
         "retry",
