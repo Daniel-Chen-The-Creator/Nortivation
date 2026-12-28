@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  VERSION: '0.12.0'
+  VERSION: '0.13.0'
   PYTHONUTF8: '1'
 
 jobs:
@@ -125,10 +125,10 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
           ## What's new
 
-          - Open AI planner for a suggested next task, study statistics, exam preparation and a grade forecast. These tools work locally.
-          - Connect an eligible ChatGPT plan separately from identity sign-in. Review text before asking about your week, making flashcards or extracting assessment dates. Direct access uses plan allowance or permitted credits. No developer key is bundled.
-          - In Autopilot, optionally review short excerpts from matching Canvas classes, adjust this week's future study blocks and receive daily or weekly summaries. Background AI is off by default. Check original sources before acting on suggestions.
-          - On v0.11.0, open desktop updates in Settings or use the installers below. Your existing planner data stays on your device.
+          - Quercus explains why sync paused and retries temporary outages. On Mac, the launcher detects an older running copy. Developer accounts with test access enabled can resume a remembered Keychain connection.
+          - In Settings → Outlook, paste a course email to review room changes and deadlines locally. Optional read-only Inbox sync requires your own Microsoft application ID and permission from your organization. See the [Outlook setup guide](https://github.com/Daniel-Chen-The-Creator/Nortivation/blob/v0.13.0/docs/outlook.md).
+          - Compare conflicting email and Quercus deadlines before adding work to your week. Class badges preserve your original timetable. Email summaries with AI are off by default.
+          - On v0.11.0 or v0.12.0, save your work, pause the timer and open Settings → Desktop updates to install the update and restart.
 
           ## Install Nortivation
 

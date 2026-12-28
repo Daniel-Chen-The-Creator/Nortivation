@@ -20,6 +20,11 @@ from nortivation import app, planner, releases, store, updates
 from nortivation import connections as conn
 
 
+def future_tag(ahead=1):
+    major, minor, patch_number = releases.version("v" + releases.VERSION)
+    return f"v{major}.{minor}.{patch_number + ahead}"
+
+
 class Occurrences(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -289,7 +294,7 @@ class Occurrences(unittest.TestCase):
             self.assertFalse(planner.busy.locked())
 
     def test_update_requires_origin_confirmation_and_an_idle_timer(self):
-        data = dict(action="install", tag="v0.12.0")
+        data = dict(action="install", tag=future_tag())
         with patch.object(releases, "start", return_value=True) as start:
             self.assertEqual(self.post("software", data).status_code, 403)
             data["confirm"] = True
@@ -308,14 +313,22 @@ class Occurrences(unittest.TestCase):
             with store.db() as s:
                 s["focus"]["active"] = None
             self.post("software", data).raise_for_status()
-            start.assert_called_once_with("install", "v0.12.0")
+            start.assert_called_once_with("install", data["tag"])
 
 
 class Releases(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.name = "Nortivation-Windows-x64-Setup.exe"
-        self.tag = "v0.12.1"
+        self.tag = future_tag()
+
+    def test_installed_release_does_not_offer_itself_again(self):
+        from desktop.launcher import VERSION
+
+        self.assertEqual(VERSION, releases.VERSION)
+        info, downloads = releases.read_release({"tag_name": "v" + VERSION})
+        self.assertEqual(info["status"], "current")
+        self.assertEqual(downloads, {})
 
     def test_assets_and_order(self):
         self.assertEqual(
@@ -380,7 +393,7 @@ class Releases(unittest.TestCase):
                 releases.state,
                 desktop=True,
                 status="available",
-                latest="v0.13.0",
+                latest=future_tag(2),
                 writable=True,
             ),
             patch.object(releases.threading, "Thread") as worker,
