@@ -1,3 +1,4 @@
+import { createOutlook } from "./outlook.js";
 import { createCoach } from "./coach.js";
 import { createAssistant } from "./brief.js";
 import { icon } from "./icons.js";
@@ -126,7 +127,29 @@ const coach = createCoach({
     $("#weekShelf")?.scrollIntoView({ block: "center" });
   },
 });
+const mail = createOutlook({
+  api,
+  button,
+  esc,
+  icon,
+  link,
+  local,
+  modal,
+  pretty,
+  refresh,
+  state: () => s,
+  toast,
+  week: () => monday(selected),
+  monday,
+  hue,
+  settings,
+});
 const assistant = createAssistant({
+  mailNotes: (day, index) =>
+    classNotes(day, index)
+      .filter((n) => n.mail)
+      .map(noticeRow)
+      .join(""),
   highlights: coach.highlights,
   api,
   button,
@@ -141,8 +164,13 @@ const assistant = createAssistant({
   toast,
 });
 async function refresh(force = true) {
-  const data = await api("state");
+  const [data, mailView] = await Promise.all([
+    api("state"),
+    api("outlook/overview", {}).catch(() => null),
+  ]);
+  const mailChanged = mail.load(mailView);
   const changed =
+    mailChanged ||
     !live ||
     data.revision !== live.revision ||
     data.software?.status !== live.software?.status ||
@@ -572,7 +600,7 @@ function weekChip(t, suggestion) {
         ? "No deadline"
         : "";
   const meta = [t.course, deadline].filter(Boolean).join(" · ");
-  const text = `<span class="pickLabel"><b>${esc(t.title)}</b><small><span>${esc(t.course)}</span>${deadline ? " · " + esc(deadline) : ""}</small></span>`;
+  const text = `<span class="pickLabel"><b>${esc(t.title)}</b><small><span>${esc(t.course)}</span>${deadline ? " · " + esc(deadline) : ""}${suggestion ? " · Quercus" : ""}</small></span>`;
   const label = esc(t.title + " · " + meta);
   if (suggestion)
     return `<button type="button" class="pickChip suggested ${hue(t.course)}" data-act="pickWeek" data-id="${esc(t.id)}" title="Add to this week · ${label}" aria-label="Add to this week · ${label}">${icon("plus")}${text}</button>`;
@@ -585,14 +613,14 @@ function weekChip(t, suggestion) {
 
 const weekMarkup = new WeakMap();
 function weekShelf(w) {
-  const recommendations = weekSuggestions(w),
+  const recommendations = mail.suggestions(w, weekSuggestions(w)),
     mine = weekTasks(w);
   if (!$("#weekShelf")) {
     $("#weekPlanner").insertAdjacentHTML(
       "afterend",
       `<section class="card" id="weekShelf" aria-label="Weekly tasks">
     <section aria-labelledby="recTitle">
-      <div class="pickHead row between wrap"><h3 id="recTitle" class="row">${icon("plan")}Quercus suggestions <small id="recCount"></small></h3><span id="recWeek"></span></div>
+      <div class="pickHead row between wrap"><h3 id="recTitle" class="row">${icon("plan")}<span id="recLabel">Quercus suggestions</span> <small id="recCount"></small></h3><span id="recWeek"></span></div>
       <div id="suggestedTasks" class="pickList"></div>
     </section>
     <section aria-labelledby="myWeekTitle">
@@ -607,15 +635,20 @@ function weekShelf(w) {
   const newWeek = form.dataset.week !== w;
   form.dataset.week = w;
   $("#recWeek").textContent = spanText(w);
+  $("#recLabel").textContent = mail.hasMail()
+    ? "Study suggestions"
+    : "Quercus suggestions";
   $("#recCount").textContent = recommendations.length;
   $("#myCount").textContent = mine.length;
-  const empty = !s.canvas
-    ? `Connect Quercus for assignment suggestions. ${button("settings", "", "Settings", "text")}`
-    : s.error
-      ? "Check the latest sync message in Settings."
-      : mine.some((t) => t.source === "Canvas")
-        ? "No more suggestions for this week."
-        : "No matching Quercus assignments this week.";
+  const empty = mail.hasMail()
+    ? `No other suggestions this week. ${button("mail-review", "", "Review course mail", "text")}`
+    : !s.canvas
+      ? `Connect Quercus for assignment suggestions. ${button("settings", "", "Settings", "text")}`
+      : s.error
+        ? "Check the latest sync message in Settings."
+        : mine.some((t) => t.source === "Canvas")
+          ? "No more suggestions for this week."
+          : "No matching Quercus assignments this week.";
   for (const [el, list, isSuggestion, msg] of [
     [$("#suggestedTasks"), recommendations, true, empty],
     [
@@ -626,8 +659,9 @@ function weekShelf(w) {
     ],
   ]) {
     const content =
-      list.map((t) => weekChip(t, isSuggestion)).join("") ||
-      `<p class="pickEmpty">${msg}</p>`;
+      list
+        .map((t) => (t.mail ? mail.chip(t.mail) : weekChip(t, isSuggestion)))
+        .join("") || `<p class="pickEmpty">${msg}</p>`;
     if (weekMarkup.get(el) !== content) {
       el.innerHTML = content;
       weekMarkup.set(el, content);
@@ -657,7 +691,10 @@ function focusPicker() {
       .replace(/[^\p{L}\p{N}]/gu, "");
   function draw() {
     const terms = input.value.trim().split(/\s+/).map(fold).filter(Boolean);
-    const items = weekTasks(w).filter((t) => !t.done);
+    const items = [
+      ...weekTasks(w).filter((t) => !t.done),
+      { id: "", title: "General study", course: "No task" },
+    ];
     const rows = items.filter((t) => {
       const key = fold(t.title + " " + t.course);
       return terms.every((part) => key.includes(part));
@@ -683,10 +720,8 @@ function focusPicker() {
       t = s.tasks[id];
     if (
       s.focus.active ||
-      !t ||
-      t.done ||
-      w !== monday(selected) ||
-      !withinWeek(t, w)
+      (id && (!t || t.done || !withinWeek(t, w))) ||
+      w !== monday(selected)
     ) {
       dialog.close();
       return toast("Your week changed. Please choose again.");
@@ -985,7 +1020,7 @@ async function submitAssignment(form, fields) {
 
 function render() {
   sessionStorage.weekDate = selected;
-  const count = s.alerts.filter((a) => !a.read).length;
+  const count = s.alerts.filter((a) => !a.read).length + mail.count();
   const focused = document.activeElement,
     quickActive = focused?.id === "quickTitle";
   const weekScroll = $(".weeklist")?.scrollTop || 0;
@@ -1085,12 +1120,14 @@ function lanes(events) {
   return events;
 }
 function notices() {
-  return s.courseUpdates?.markers || [];
+  return [...(s.courseUpdates?.markers || []), ...mail.markers()];
 }
 function markerStyle(n) {
   return n.stale || n.review
     ? "verify"
-    : n.kind === "Class change"
+    : ["Class change", "Room change", "Cancelled", "Rescheduled"].includes(
+          n.kind,
+        )
       ? "change"
       : ["Prepare", "Quiz"].includes(n.kind)
         ? "prep"
@@ -1126,7 +1163,8 @@ function byWeek(w) {
 }
 function updatesStrip(w) {
   const info = s.courseUpdates;
-  if (!info?.on || !s.term?.meetings.length) return "";
+  if ((!info?.on && !mail.markers().length) || !s.term?.meetings.length)
+    return "";
   const week = byWeek(w),
     count = week.length,
     review = notices().filter((n) => n.review && !n.day).length;
@@ -1138,11 +1176,11 @@ function updatesStrip(w) {
     ? highlight.course +
       " · " +
       (highlight.kind === "Announcement" ? highlight.title : highlight.excerpt)
-    : info.scanning
+    : info?.scanning
       ? "Checking course material…"
       : review
         ? review + " undated notes to review"
-        : info.issues.length
+        : info?.issues?.length
           ? "Some sources unavailable"
           : "No updates for this week";
   return `<button type="button" class="updateStrip ${highlight ? markerStyle(highlight) : "news"}" data-act="notices" data-id="${count ? "week" : "all"}">
@@ -1189,6 +1227,7 @@ function noteChips(day) {
   return `<button class="noteChip ${markerStyle(n)}" data-act="notices" data-id="${day}" title="${esc(n.course + " · " + n.title)}">${markerName(n)}${notes.length > 1 ? " +" + (notes.length - 1) : ""}</button>`;
 }
 function noticeRow(n) {
+  if (n.mail) return mail.reviewRow(n);
   return `<button class="updateRow" data-act="notice" data-id="${n.id}"><span class="row wrap">${badge([n])}<b>${esc(n.course)}</b><small>${markerDay(n)}</small></span><strong>${esc(n.title)}</strong>${n.excerpt !== n.title ? `<span class="updateExcerpt">${esc(n.excerpt)}</span>` : ""}</button>`;
 }
 let lastNotices = "week";
@@ -1584,6 +1623,7 @@ function settings() {
  ${assistant.updateSummary(s.software)}
  ${reminderSettings()}
  ${schoolStatus()}
+ ${mail.card()}
  ${!s.canvas ? `<section><b>Private calendar feed</b><p>In Quercus, open Calendar → Calendar Feed. Paste your private .ics link below. Dated items only. Keep this link secret.</p>${s.customFeed ? button("removeFeed", "", "Remove feed", "outline") : `<form id="feedForm"><input type="password" name="url" required maxlength="4096" aria-label="Calendar link" autocomplete="off" placeholder="${esc(s.canvasHost)}/…ics"><button class="outline">Connect calendar feed</button></form>`}</section>` : ""}
  ${coach.status()}
  <section><b>Share Nortivation</b><p>Send a friend the public app. Their download starts with an empty planner. Your data stays on this computer.</p><div class="row wrap">${button("share", "", "Copy download link", "outline")}${link(downloadURL, "Mac &amp; Windows downloads")}${link("https://github.com/Daniel-Chen-The-Creator/Nortivation/archive/refs/heads/main.zip", "Source ZIP")}</div></section>
@@ -1864,7 +1904,7 @@ const $$ = (q) => Array.from(document.querySelectorAll(q));
 function alerts() {
   modal(
     "Notifications",
-    `<div class="row between">${button("settings", "settings", "Settings", "text")}${button("read", "check", "Mark all read", "text")}</div>${s.alerts.map((a) => `<div class="notice"><b class="${a.read ? "" : "violet"}">${esc(a.kind)}</b><p>${esc(a.course)} · ${esc(a.title)}</p><small>${local(a.at).replace("T", " ")}${a.due ? (a.task === "quercus-access" ? " · Expires " : " · Due ") + local(a.due).replace("T", " ") : ""}</small>${a.courseNotice && notices().some((n) => n.id === a.courseNotice) ? button("notice", "", "Check original notice", "text", a.courseNotice) : ""}</div>`).join("") || "<p>New items, date changes and 72-hour reminders appear here.</p>"}`,
+    `<div class="row between">${button("settings", "settings", "Settings", "text")}${button("read", "check", "Mark all read", "text")}</div>${mail.inbox()}${s.alerts.map((a) => `<div class="notice"><b class="${a.read ? "" : "violet"}">${esc(a.kind)}</b><p>${esc(a.course)} · ${esc(a.title)}</p><small>${local(a.at).replace("T", " ")}${a.due ? (a.task === "quercus-access" ? " · Expires " : " · Due ") + local(a.due).replace("T", " ") : ""}</small>${a.courseNotice && notices().some((n) => n.id === a.courseNotice) ? button("notice", "", "Check original notice", "text", a.courseNotice) : ""}</div>`).join("") || "<p>New items, date changes and 72-hour reminders appear here.</p>"}`,
   );
 }
 function planningTasks() {
@@ -1911,6 +1951,7 @@ function promptText() {
 async function act(b) {
   const { act: a, id } = b.dataset,
     t = s.tasks[id];
+  if (a.startsWith("mail-")) return mail.act(a.slice(5), id, b);
   if (a.startsWith("coach-")) return coach.act(a.slice(6), id, b);
   if (a.startsWith("brief-")) return assistant.act(a.slice(6), id);
   if (["calendar", "tasks", "plan"].includes(a)) {
@@ -2359,6 +2400,7 @@ document.addEventListener("submit", async (e) => {
   const b = e.submitter;
   if (b) b.disabled = true;
   try {
+    if (f.id.startsWith("mail")) return await mail.submit(f, fields);
     if (f.id === "noticeTask") {
       const n = notices().find((n) => n.id === f.dataset.marker);
       if (!n) throw Error("This note changed. Reopen the calendar.");
@@ -2512,6 +2554,7 @@ document.addEventListener("submit", async (e) => {
 });
 dialog.addEventListener("close", () => {
   if ($("#quercusTest")) $("#quercusTest").reset();
+  mail.cleanup();
   document.body.append($("#toast"));
 });
 setInterval(tick, 250);

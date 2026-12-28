@@ -165,6 +165,8 @@ def freeze():
                 "brief.css",
                 "coach.js",
                 "coach.css",
+                "outlook.js",
+                "outlook.css",
                 "inter.woff2",
                 "Inter-LICENSE.txt",
                 "mark.svg",

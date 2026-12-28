@@ -161,6 +161,8 @@ def check(path, home):
             "/brief.css",
             "/coach.js",
             "/coach.css",
+            "/outlook.js",
+            "/outlook.css",
             "/mark.svg",
             "/inter.woff2",
             "/ridge.svg",

@@ -1,0 +1,366 @@
+// Evidence is requested for one detail view at a time. Never persist it in the browser.
+export function createOutlook({
+  api,
+  button,
+  esc,
+  icon,
+  link,
+  local,
+  modal,
+  pretty,
+  refresh,
+  state,
+  toast,
+  week,
+  monday,
+  hue,
+  settings,
+}) {
+  const dialog = document.querySelector("#dialog");
+  const call = (path, data = {}) => api("outlook/" + path, data);
+  const btn = (action, text, cls = "outline", id = "", ico = "") =>
+    button("mail-" + action, ico, text, cls, id);
+  const needs = (row) => ["review", "conflict"].includes(row.state);
+  const fmt = (stamp) =>
+    stamp ? local(stamp).replace("T", " ") : "Not specified";
+  const source = (row) =>
+    [
+      row.canvasId ? "Quercus" : "",
+      row.provider === "Paste" ? "Pasted email" : "Outlook",
+    ]
+      .filter(Boolean)
+      .join(" + ");
+  const tags = {
+    ready: "Ready",
+    review: "Needs review",
+    conflict: "Conflict",
+    confirmed: "Confirmed",
+    adopted: "Added",
+    ignored: "Ignored",
+  };
+  const options = (values, selected = "") =>
+    values
+      .map(
+        (v) =>
+          `<option value="${esc(v)}" ${v === selected ? "selected" : ""}>${esc(v)}</option>`,
+      )
+      .join("");
+  let data = { items: [], review: 0 },
+    request = 0,
+    filters = {};
+  function load(next) {
+    const changed = JSON.stringify(next) !== JSON.stringify(data);
+    data = next || { items: [], review: 0, unavailable: true };
+    const old = dialog.open && dialog.querySelector(".settings #outlookCard");
+    if (old && changed) {
+      const open = old.querySelector("details[open]");
+      const active =
+        old.contains(document.activeElement) &&
+        document.activeElement.dataset.act;
+      old.outerHTML = card();
+      const cardEl = dialog.querySelector("#outlookCard");
+      if (open && cardEl.querySelector("details"))
+        cardEl.querySelector("details").open = true;
+      if (active)
+        cardEl
+          .querySelector(`[data-act="${active}"]`)
+          ?.focus({ preventScroll: true });
+    }
+    return changed;
+  }
+  function card() {
+    return `<section id="outlookCard" class="mailUI">
+      <div class="row between wrap"><b>Outlook · Course mail</b><span class="connectionState">Not connected</span></div>
+      <p>Find room changes, deadlines and preparation in your Inbox. Only matching sources are processed. Nothing is sent, moved or marked as read.</p>
+      <div class="row wrap">${btn("connect", "Connect Outlook", "outline")}${btn("paste", "Paste a course email", "text")}</div>
+      ${data.items.length ? `<div class="row wrap">${btn("review", "Review (" + data.review + ")", "text")}${btn("clear", "Clear saved mail details", "text")}</div>` : ""}
+      ${data.unavailable ? "<p>Mail tools are unavailable. Check the local server.</p>" : ""}
+    </section>`;
+  }
+  function connect() {
+    modal(
+      "Connect Outlook",
+      `<div class="mailUI mailStack">
+      <p>A Microsoft desktop app ID is needed on this device. You can paste a course email without signing in.</p>
+      <details><summary>Set up an app ID</summary><p>Register a public desktop app with an <b>http://localhost</b> redirect and delegated <b>Mail.Read</b>. Save the public ID as <code>NORTIVATION_OUTLOOK_CLIENT_ID</code> in ${state().launch === "desktop" ? "~/.nortivation/.env" : "the project .env"} and restart. School approval may be required. Never enter a password or client secret here.</p></details>
+      <div class="row wrap">${btn("paste", "Paste a course email", "primary")}${button("settings", "left", "Back", "text")}</div></div>`,
+    );
+  }
+  function courseList() {
+    return `<datalist id="mailCourses">${options([...new Set([...state().courses.map((x) => x.name), ...(state().term?.meetings || []).map((x) => x.code)])])}</datalist>`;
+  }
+  function paste() {
+    const codes = [...new Set(state().term?.meetings.map((m) => m.code) || [])];
+    modal(
+      "Paste a course email",
+      `<form class="mailUI" id="mailPaste" autocomplete="off">
+      <p>Local analysis only. Paste the new text without signatures or quoted replies. You’ll review every match. Only short evidence and extracted fields are saved.</p>
+      <label>Purpose<select name="type"><option value="course">Course notice</option><option value="opportunity">Opportunity</option></select></label>
+      <div class="mailColumns"><label>Course or source<input name="course" list="mailCourses" maxlength="60" placeholder="ABC123" value="${esc(codes.length === 1 ? codes[0] : "")}"></label>
+      <label>Section (optional)<input name="section" maxlength="50" placeholder="TUT0101"></label></div>${courseList()}
+      <label>Subject (optional)<input name="subject" maxlength="200" spellcheck="false"></label>
+      <label>Sent time · ${esc(state().zone)}<input name="sent" type="datetime-local"></label>
+      <label>Message<textarea name="body" required rows="6" maxlength="48000" spellcheck="false" placeholder="Paste the course announcement here…"></textarea></label>
+      <div class="row wrap"><button class="primary">Find items</button>${button("settings", "", "Cancel", "text")}</div>
+    </form>`,
+    );
+  }
+  const courseItems = () =>
+    data.items.filter((r) => r.kind !== "Opportunity" && r.state !== "ignored");
+  function markers() {
+    return courseItems()
+      .filter((r) => r.links.length)
+      .map((r) => ({
+        ...r,
+        mail: true,
+        excerpt: r.title,
+        review: false,
+        stale: false,
+      }));
+  }
+  function suggestions(w, canvas) {
+    const list = courseItems().filter((r) => {
+      const t = state().tasks[r.task];
+      if (
+        r.kind !== "Assignment" ||
+        t?.done ||
+        state().taskWeeks[r.task]?.includes(w)
+      )
+        return false;
+      if (r.state === "adopted" && state().taskWeeks[r.task]?.length)
+        return false;
+      const date = r.due ? local(r.due).slice(0, 10) : r.day;
+      return date ? monday(date) === w : !needs(r) || r.state === "conflict";
+    });
+    const matches = new Map();
+    for (const r of list)
+      if (r.task && (!matches.has(r.task) || needs(r))) matches.set(r.task, r);
+    const unique = list.filter((r) => !r.task || matches.get(r.task) === r);
+    return [
+      ...canvas.filter((t) => !matches.has(t.id)),
+      ...unique.map((mail) => ({ mail })),
+    ];
+  }
+  function chip(row) {
+    const title = esc(row.title);
+    const info = needs(row)
+      ? tags[row.state]
+      : row.due
+        ? pretty(local(row.due).slice(0, 10)) + " " + local(row.due).slice(-5)
+        : "No deadline";
+    const label = needs(row) ? "Edit & confirm" : "Add to this week";
+    return `<div class="pickChip suggested mailPick ${hue(row.course)}">
+      <button type="button" class="pickOpen" data-act="mail-detail" data-id="${row.id}" aria-label="Review ${title}">
+        <span class="pickLabel"><b>${title}</b><small>${esc(row.course)} · ${esc(info)}</small><small>${source(row)}</small></span>
+      </button>
+      ${button(needs(row) ? "mail-detail" : "mail-add", needs(row) ? "edit" : "plus", "", "mailAdd", row.id, label + " · " + row.title)}
+    </div>`;
+  }
+  function reviewRow(row) {
+    return `<button type="button" class="mailRow" data-act="mail-detail" data-id="${row.id}">
+      <span><small>${esc(row.course || "Check course")} ${esc(row.section)} · ${esc(row.kind)}</small>
+      <strong>${esc(row.title)}</strong>
+      <small>${row.due ? fmt(row.due) : row.day ? pretty(row.day, { month: "short", day: "numeric", year: "numeric" }) : "Date unclear"} · ${source(row)}</small></span>
+      <span class="mailTag ${needs(row) ? "attention" : ""}">${tags[row.state]}</span>
+    </button>`;
+  }
+  function review(scope = "all", ids = null) {
+    filters = { scope, ids };
+    drawReview();
+  }
+  function drawReview() {
+    const { scope, ids } = filters;
+    const list = data.items.filter((r) => !ids || ids.includes(r.id));
+    const courses = [
+      ...new Set(list.map((r) => r.course).filter(Boolean)),
+    ].sort();
+    const kinds = [...new Set(list.map((r) => r.kind))].sort();
+    modal(
+      "Review course mail",
+      `<div class="mailUI mailStack">
+      <div class="row wrap mailTabs">${[
+        ["all", "All"],
+        ["needs", "Needs review (" + data.review + ")"],
+        ["opportunity", "Opportunities"],
+      ]
+        .map(([id, title]) =>
+          btn("tab", title, !ids && id === scope ? "primary" : "outline", id),
+        )
+        .join("")}</div>
+      ${ids ? `<p>${ids.length} items found in your paste. Confirm dates and sections against the original.</p>` : ""}
+      <div class="mailColumns" id="mailFilters">
+        <label>Course<select name="course"><option value="">All courses</option>${options(courses, filters.course)}</select></label>
+        <label>Type<select name="kind"><option value="">All types</option>${options(kinds, filters.kind)}</select></label>
+        <label>Date<input type="date" name="day" value="${esc(filters.day)}"></label>
+        <label>Status<select name="state"><option value="">All statuses</option>${Object.entries(
+          tags,
+        )
+          .map(
+            ([k, v]) =>
+              `<option value="${k}" ${filters.state === k ? "selected" : ""}>${v}</option>`,
+          )
+          .join("")}</select></label></div>
+      <div id="mailResults" role="region" aria-label="Mail suggestions"></div>
+      <div class="row between wrap">${btn("paste", "Paste a course email", "text")}${button("settings", "settings", "Settings", "text")}</div>
+    </div>`,
+    );
+    const draw = () => {
+      const results = list.filter(
+        (r) =>
+          (scope !== "needs" || needs(r)) &&
+          (scope !== "opportunity" || r.kind === "Opportunity") &&
+          ["course", "kind", "day", "state"].every(
+            (k) => !filters[k] || filters[k] === r[k],
+          ),
+      );
+      dialog.querySelector("#mailResults").innerHTML =
+        results.map(reviewRow).join("") ||
+        "<p>No items match these filters.</p>";
+    };
+    dialog.querySelector("#mailFilters").onchange = (e) => {
+      filters[e.target.name] = e.target.value;
+      draw();
+    };
+    draw();
+  }
+  function editFields(r) {
+    const time = r.due ? local(r.due) : "";
+    return `<form id="mailEdit" data-id="${r.id}" data-version="${r.version}" autocomplete="off">
+      <label>Title<input name="title" required maxlength="200" value="${esc(r.title)}"></label>
+      <div class="mailColumns"><label>Course or source<input name="course" required list="mailCourses" maxlength="60" value="${esc(r.course)}"></label>
+      <label>Section<input name="section" maxlength="50" value="${esc(r.section)}" placeholder="TUT0101"></label></div>${courseList()}
+      ${
+        r.editable
+          ? `<label>Local deadline · ${esc(state().zone)}<input type="datetime-local" name="due" value="${time}"></label>
+      ${
+        r.canvasId
+          ? `<label>Planner deadline<select name="choice" required>
+        <option value="">Choose a source</option><option value="canvas">Keep Quercus · ${fmt(r.canvasDue)}</option><option value="local">Use the local value above</option></select></label>`
+          : ""
+      }`
+          : `<label>Original class date<input type="date" name="day" ${state().term?.meetings.length ? "required" : ""} value="${esc(r.day)}"></label>
+        <label>Change or preparation<input name="proposed" maxlength="90" value="${esc(r.proposed)}"></label>`
+      }
+      <small>Confirmation stays in your planner. It never changes your school account or timetable.</small>
+      <div><button class="primary">Confirm</button></div>
+    </form>`;
+  }
+  async function detail(id) {
+    const token = ++request;
+    const r = await call("detail", { id });
+    if (request !== token) return;
+    const inWeek = state().taskWeeks[r.task]?.includes(week());
+    const canAdd =
+      r.editable &&
+      !needs(r) &&
+      r.state !== "ignored" &&
+      !state().tasks[r.task]?.done &&
+      !inWeek;
+    modal(
+      r.kind,
+      `<article class="mailUI mailStack" data-mail-detail="${id}">
+      <div><div class="row between wrap"><b>${esc(r.course || "Check course")} ${esc(r.section)}</b><span class="mailTag ${needs(r) ? "attention" : ""}">${tags[r.state]}</span></div>
+      <h3>${esc(r.title)}</h3><p>${source(r)} · ${esc(r.reason)}</p></div>
+      <div class="mailFacts">
+        ${r.prior ? `<p><b>Originally</b> ${esc(r.prior)}</p>` : ""}
+        ${r.canvasId ? `<p><b>Quercus</b> ${fmt(r.canvasDue)} · ${esc(state().zone)}</p>` : ""}
+        ${r.proposed ? `<p><b>Reported</b> ${esc(r.proposed)}</p>` : ""}
+        ${r.materials ? `<p><b>Materials</b> ${esc(r.materials)}</p>` : ""}
+        <p><b>${r.editable ? "Deadline" : "Class date"}</b> ${r.due ? fmt(r.due) + " · " + esc(state().zone) : esc(r.day || "Not specified")}</p>
+        ${r.zone !== state().zone ? `<small>Original zone · ${esc(r.zone)}</small>` : ""}
+      </div>
+      <div class="mailEvidence"><b>Source evidence</b>${r.evidence
+        .map(
+          (
+            e,
+          ) => `<blockquote>${esc(e.quote)}<footer>${esc(e.sender || source(r))} · ${e.sent ? fmt(e.sent) + " " + esc(state().zone) : "Sent time unknown"}</footer>
+        ${e.link ? link(e.link, "Open in Outlook") : ""}</blockquote>`,
+        )
+        .join("")}</div>
+      ${r.canvasId && state().tasks[r.canvasId]?.url ? link(state().tasks[r.canvasId].url, "Open in Quercus") : ""}
+      ${canAdd ? `<div class="row wrap">${btn("add", "Add to this week", "primary", id, "plus")}<small>Week of ${pretty(week())}</small></div>` : ""}
+      ${inWeek ? `<div class="row wrap">${button("task", "tasks", "Open task", "outline", r.task)}${button("unpickWeek", "", "Remove from this week", "text", r.task)}</div>` : ""}
+      ${r.state !== "ignored" ? `<details ${needs(r) ? "open" : ""}><summary>Edit &amp; confirm</summary>${editFields(r)}</details>` : ""}
+      <div class="row wrap">${r.state !== "ignored" ? btn("ignore", "Ignore", "text", id) : ""}${r.canUndo ? btn("undo", r.state === "ignored" ? "Undo ignore" : "Undo confirmation", "outline", id) : ""}${btn("back", "Review", "text", "", "left")}</div>
+    </article>`,
+    );
+  }
+  async function act(action, id) {
+    if (action === "connect") return connect();
+    if (action === "paste") return paste();
+    if (action === "tab") return review(id);
+    if (action === "review") return review(data.review ? "needs" : "all");
+    if (action === "detail") return detail(id);
+    if (action === "back") return filters.scope ? drawReview() : review();
+    if (action === "clear") {
+      if (
+        !confirm(
+          "Clear saved mail suggestions, original links and evidence? Adopted tasks and timer history stay.",
+        )
+      )
+        return;
+      await call("clear");
+      await refresh();
+      settings();
+      return toast("Mail details cleared.");
+    }
+    if (action === "ignore" || action === "undo") {
+      await call("action", { action, id });
+      await refresh();
+      return detail(id);
+    }
+    if (action === "add") {
+      const w = week();
+      await call("action", { action, id, week: w });
+      await refresh();
+      if (dialog.open) dialog.close();
+      return toast(
+        "Added to the week of " + pretty(w) + ". Use × in My tasks to undo.",
+      );
+    }
+  }
+  async function submit(form, fields) {
+    if (form.id === "mailPaste") {
+      if (!fields.sent) fields.sent = null;
+      const { ids } = await call("paste", fields);
+      form.elements.body.value = "";
+      if (!ids.length)
+        return toast(
+          "No clear item found. Check the date, course and wording.",
+        );
+      await refresh();
+      if (form.isConnected && dialog.open) review("all", ids);
+    }
+    if (form.id === "mailEdit") {
+      const { id, version } = form.dataset;
+      for (const k of ["due", "day"]) if (fields[k] === "") fields[k] = null;
+      await call("action", { ...fields, action: "confirm", id, version });
+      await refresh();
+      if (form.isConnected && dialog.open) await detail(id);
+      toast("Confirmed locally.");
+    }
+  }
+  function cleanup() {
+    request++;
+    if (dialog.querySelector(".mailStack, #mailPaste")) {
+      dialog.querySelector(".dialogBody")?.replaceChildren();
+    }
+  }
+  function inbox() {
+    return `<div class="mailInbox row between wrap">${btn("review", data.review ? `Review (${data.review})` : "Review course mail", "outline", "", "bell")}${btn("paste", "Paste a course email", "text")}</div>`;
+  }
+  return {
+    load,
+    card,
+    act,
+    submit,
+    cleanup,
+    inbox,
+    markers,
+    suggestions,
+    chip,
+    reviewRow,
+    count: () => data.review,
+    hasMail: () => courseItems().length > 0,
+  };
+}
