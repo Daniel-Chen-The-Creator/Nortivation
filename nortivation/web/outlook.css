@@ -178,6 +178,52 @@
   font-size: 12px;
   margin: 10px 0;
 }
+.mailFolder {
+  padding: 14px;
+  border: 1px solid #dce6f7;
+  background: #f4f8ff;
+  border-radius: 12px;
+  min-width: 0;
+}
+#outlookCard .mailFolder {
+  margin-top: 16px;
+}
+.mailFolder p,
+#mailFolder p {
+  margin: 8px 0 12px;
+}
+.mailFolder p:last-child,
+#mailFolder p:last-child {
+  margin-bottom: 0;
+}
+.mailFolderTitle {
+  color: #275190;
+  min-width: 0;
+}
+.mailFolderTitle svg {
+  flex-shrink: 0;
+}
+#mailFolder :is(#mailOpSources, #mailCourseSources):empty {
+  display: none;
+}
+.mailGuide ol {
+  margin: 0;
+  padding-left: 22px;
+}
+.mailGuide li {
+  padding-left: 3px;
+}
+.mailGuide li::marker {
+  font-weight: 650;
+  color: var(--purple);
+}
+.mailGuide li + li {
+  margin-top: 12px;
+}
+.mailGuide code {
+  user-select: all;
+  color: #364686;
+}
 .mailStats {
   display: grid;
   grid-template-columns: 1fr auto;

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 from contextlib import contextmanager
+from email.message import EmailMessage
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -267,6 +268,103 @@ def check_restart(page):
     expect(page.locator("dialog")).to_contain_text("Problem Set 2")
 
 
+def check_folder(page, home):
+    """Only the OS dialog is simulated. Exercise the local worker without an app ID."""
+    root = home / "Nortivation-Inbox"
+    root.mkdir()
+    (home / "Other").mkdir()
+
+    def deliver(filename, number, sender="ta@example.org"):
+        message = EmailMessage()
+        message["From"] = sender
+        message["Subject"] = f"[ABC123] Assignment {number}"
+        message["Date"] = "Mon, 11 Jan 2027 09:00:00 -0500"
+        message.set_content(
+            f"Assignment {number} is due tomorrow at 5 pm Toronto time."
+        )
+        file = root / filename
+        file.write_bytes(message.as_bytes())
+        old = time.time() - 60
+        os.utime(file, (old, old))
+        return file
+
+    page.goto(URL)
+    assert not api(page, "outlook/overview", {})["configured"]
+    page.locator("#tools [data-act=settings]").click()
+    card = page.locator("#outlookCard")
+    panel = card.locator(".mailFolder")
+    panel.scroll_into_view_if_needed()
+    capture(page, "folder-start")
+    panel.locator("[data-act=mail-folder-guide]").click()
+    expect(page.locator(".mailGuide")).to_contain_text("Export email (V2)")
+    expect(page.locator(".mailGuide code")).to_have_text("concat(guid(), '.eml')")
+    capture(page, "folder-guide")
+    page.locator("[data-act=mail-folder-pick]").click()
+    expect(panel).to_be_visible()
+    assert not api(page, "outlook/overview", {})["folder"]["enabled"]
+    first = deliver("a.eml", 1)
+    original = first.read_bytes()
+    deliver("copy.EML", 1)
+    panel.locator("[data-act=mail-folder-pick]").click()
+    form = page.locator("#mailFolder")
+    expect(form).to_contain_text(root.name)
+    assert not api(page, "outlook/overview", {})["items"]
+    capture(page, "folder-confirm")
+    form.locator(".primary").click()
+    expect(panel).to_contain_text("1 with suggestions")
+    expect(panel).to_contain_text("1 duplicate")
+    expect(card).to_contain_text("Review (1)")
+    capture(page, "folder-active")
+    card.locator("[data-act=mail-review]").click()
+    row = page.locator("#mailResults .mailRow")
+    expect(row).to_contain_text("OneDrive")
+    row.click()
+    expect(page.locator("dialog")).to_contain_text("Unverified email file")
+    expect(page.locator("#mailEdit")).to_be_visible()
+    capture(page, "folder-review")
+    page.keyboard.press("Escape")
+    page.locator("#tools [data-act=settings]").click()
+    panel.locator("[data-act=mail-folder-pause]").click()
+    expect(panel).to_contain_text("Paused")
+    deliver("b.eml", 2, "other@example.org")
+    page.reload()
+    page.locator("#tools [data-act=settings]").click()
+    expect(panel).to_contain_text("Paused")
+    expect(card).to_contain_text("Review (1)")
+    panel.locator("[data-act=mail-folder-resume]").click()
+    expect(card).to_contain_text("Review (2)")
+    panel.locator("[data-act=mail-folder-sync]").click()
+    panel.locator("[data-act=mail-folder-manage]").click()
+    form.locator("[data-act=mail-new-source][data-id=course]").click()
+    form.locator("[name=sender]").fill("ta@example.org")
+    form.locator("[name=course]").fill("ABC123")
+    capture(page, "folder-sources")
+    form.locator(".primary").click()
+    expect(panel).to_contain_text("1 filtered out")
+    expect(card).to_contain_text("Review (1)")
+    assert not page.request.get(
+        URL + "/api/state", headers={"X-Nortivation": "1"}
+    ).json()["tasks"]
+    panel.locator("[data-act=mail-folder-manage]").click()
+    expect(form.locator("[name=sender]")).to_have_value("ta@example.org")
+    form.locator("[data-act=mail-folder-change]").click()
+    expect(form.locator("#mailFolderName")).to_have_text("Other")
+    expect(form.locator("[name=sender]")).to_have_value("ta@example.org")
+    form.locator(".primary").click()
+    expect(panel).to_contain_text("Waiting for .eml files")
+    expect(panel).to_contain_text("Other")
+    panel.locator("[data-act=mail-folder-manage]").click()
+    page.once("dialog", lambda d: d.accept())
+    form.locator("[data-act=mail-folder-disconnect]").click()
+    expect(panel).to_contain_text("Choose OneDrive folder")
+    snapshot = api(page, "outlook/overview", {})
+    assert not snapshot["items"] and not snapshot["folder"]["enabled"]
+    assert first.read_bytes() == original and len(list(root.iterdir())) == 3
+    print(
+        "Verified OneDrive sync and review at", page.viewport_size["width"], flush=True
+    )
+
+
 def check_connected(page):
     page.set_default_timeout(9000)
     page.goto(URL)
@@ -502,6 +600,11 @@ def main():
                 check_mail(page)
             with running(folder):
                 check_restart(page)
+            files = home / ("folder-" + str(width))
+            files.mkdir()
+            (files / "folder-fixture").touch()
+            with running(files, outlook=True):
+                check_folder(page, files)
             mock = home / ("outlook-" + str(width))
             mock.mkdir()
             with running(mock, outlook=True):
