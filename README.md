@@ -18,7 +18,7 @@ Python and the runtime libraries are included. No Terminal, Git or VS Code is re
 
 On Mac, check **Apple menu → About This Mac** for the chip. These builds have no Apple Developer ID notarization or Windows publisher certificate. Your system may warn or block the app. Check the release and its SHA256SUMS.txt before installing. You can also use the source instructions below.
 
-1. Quit any previous Nortivation server, including the optional Mac login job, before switching versions. The app uses the same local profile as the original launcher. If you used a project-specific `.env`, review its settings and put your private copy in `~/.nortivation/.env` before opening the desktop app. Never distribute that file.
+1. Quit any previous Nortivation server, including the optional Mac login job, before switching versions. The app uses the same local profile as the original launcher. If you used a project-specific `.env`, review it and put only the settings you need in `~/.nortivation/.env` before opening the desktop app. Never distribute that file.
 2. Open **Nortivation**. It opens [your planner](http://127.0.0.1:8765) in the default browser. Choose **Upload PDF** or **Add task**. ChatGPT, Google and Canvas are optional. Open **AI planner** to see what to do next, even without a login.
 3. Minimize the control window to keep reminders on while the computer is awake. **Open planner** restores the page. **Quit** or closing the control window stops the local service. Closing the browser tab alone keeps it running.
 4. To uninstall, quit the app. Remove the Mac app from Applications or uninstall Nortivation in Windows Settings. Your local profile stays on your computer.
@@ -125,6 +125,14 @@ In **Settings → Quercus / Canvas**, check the last successful sync, course cou
 **Quercus suggestions** uses synced Canvas assignments. With a timetable saved, suggestions are limited to matching courses and term dates. The list shows open work due in the selected week and matching undated work for the week of the last sync. Without a timetable only dated work is suggested. An .ics feed cannot provide assignment status. See **Tasks** for the full list. Deadlines and reminders remain active even if you skip a suggestion. Your picks stay with the week you chose when the same account syncs again.
 
 Open a synced task to see the submission state reported by Canvas. Missing data shows as **Unknown**. Use **Save estimate & priority** to customize local planning, then generate a study plan. Local estimates and check marks survive refreshes while the item remains in the same account. They never submit work to school. Check **Tasks → Done** for completed records.
+
+### Recover a personal Quercus development connection on a Mac
+
+Only the author testing their own account on `https://q.utoronto.ca` should enable this. Everyone else can use a school-approved OAuth connection or the private feed. See [security boundaries](SECURITY.md#quercus-developer-testing).
+
+1. Check **Settings → Quercus / Canvas → Running the…**. Only one server can use port 8765. Choose **Quit** in the desktop controller, stop a source server with Control+C, or stop your previously installed login job. Refreshing a browser tab leaves the server running.
+2. For persistent personal testing, put the single non-secret line `NORTIVATION_QUERCUS_DEV=1` in your own `~/.nortivation/.env` on the Mac. Keep the directory private and the file owner-only (mode 600). Leave tokens in Keychain. Review any explicit shell or project setting, including the legacy flag. A source launch with neither flag and the default profile can resume only the existing remembered account. New credentials need the explicitly enabled launch configuration.
+3. Reopen the installed app from Applications, confirm the running mode, and check **Last successful sync** advances. Unlock Keychain before **Sync now** if prompted. A temporary session ends at restart. Replace expired or rejected credentials in your original test setup. HTTP 403 needs a permissions check. For 429 or offline errors, wait for the retry. Prior tasks stay available. To opt out, remove both flags from all launch settings or explicitly set the flag to 0 and restart. Disconnecting removes cached Canvas tasks.
 
 ## Course updates on your calendar
 

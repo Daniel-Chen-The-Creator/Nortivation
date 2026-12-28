@@ -1,5 +1,6 @@
 import os
 import secrets
+import sys
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -17,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import briefs, chatgpt, coach, insights, planner, releases, updates
 from . import connections as conn
+from .retry import retry_after
 from .store import ROOT, db, milliseconds, reconcile, reminders, stop_interval
 from .timetable import Model, T, Term, export, parse_csv, parse_pdf
 
@@ -26,6 +28,14 @@ mail_lock = threading.Lock()
 wake = threading.Event()
 flows = {}
 Provider = Literal["gmail", "canvas"]
+LEGACY_PAUSE = "Quercus sync paused. Check Settings. Saved tasks kept."
+DEV_ISSUES = {
+    "Paused": "Personal testing is off. Check your local startup settings. Saved tasks kept.",
+    "Expired": "Quercus access has expired. Saved tasks kept.",
+    "Rejected": "Quercus rejected the credential (HTTP 401). Replace it in Settings. Saved tasks kept.",
+    "Session ended": "The temporary Quercus session ended. Saved tasks kept.",
+    "Keychain unavailable": "Unlock your Mac Keychain and allow access, then choose Sync now. If the entry is missing, replace the credential. Saved tasks kept.",
+}
 
 
 def now():
@@ -33,6 +43,7 @@ def now():
 
 
 def apply_course_sync(s, rows, source):
+    s.pop("schoolFailure", None)
     previous = s.get("canvasCourses", [])
     reconcile(s, rows, source, now())
     if {c["id"]: c["code"] for c in previous} != {
@@ -41,54 +52,134 @@ def apply_course_sync(s, rows, source):
         updates.reset(s)
 
 
-def sync(force_updates=False):
-    if not sync_lock.acquire(False):
+def school_failure(s, label, message, *, transient=False, after=0):
+    failure = dict(label=label, transient=transient, retryAfter=after)
+    if transient:
+        count = min(5, s.get("schoolFailure", {}).get("count", 0) + 1)
+        failure.update(count=count, nextTry=max(after, now() + conn.POLL * 2**count))
+    s.update(error=message, schoolFailure=failure)
+
+
+def is_current(s, source, generation, auth):
+    return (
+        conn.source_id(s) == source
+        and s.get("schoolGeneration", 0) == generation
+        and (not auth.get("developer") or s["auth"].get("canvas") == auth)
+    )
+
+
+def school_blocked(s, auth):
+    label = conn.dev_status(auth, now())
+    if label in DEV_ISSUES:
+        school_failure(s, label, DEV_ISSUES[label])
+        return True
+    return False
+
+
+def school_error(s, auth, exc):
+    if isinstance(exc, conn.DevelopmentPaused):
+        label = str(exc)
+        school_failure(s, label, DEV_ISSUES.get(label, "Check Quercus in Settings."))
         return
+    status, after = None, 0
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        after = retry_after(exc.response.headers.get("Retry-After"), now())
+    if status == 401 and auth.get("developer"):
+        s["auth"]["canvas"]["rejected"] = True
+        conn._session.pop(auth["slot"], None)
+        reminders(s)
+        school_failure(s, "Rejected", DEV_ISSUES["Rejected"])
+        return
+    if status in (400, 401):
+        label, message = (
+            "Authorization needed",
+            "Reconnect your school account or check the calendar link.",
+        )
+    elif status == 403:
+        label, message = (
+            "Access denied",
+            "Check course permissions with your school, then retry.",
+        )
+    elif status == 429:
+        label, message = (
+            "Rate limited",
+            "School request limit reached. Nortivation will retry automatically.",
+        )
+    elif status in (408, 425) or status and status >= 500:
+        label, message = (
+            "Temporarily unavailable",
+            "The school service is unavailable. Nortivation will retry automatically.",
+        )
+    elif isinstance(exc, httpx.TransportError):
+        label, message = (
+            "Offline",
+            "Check your network. Nortivation will retry automatically.",
+        )
+    else:
+        label, message = (
+            "Sync failed",
+            "Check the school connection and retry in Settings.",
+        )
+    school_failure(
+        s,
+        label,
+        (f"HTTP {status}. " if status else "") + message + " Saved tasks kept.",
+        transient=bool(
+            isinstance(exc, httpx.TransportError)
+            or status in (408, 425, 429)
+            or status
+            and status >= 500
+        ),
+        after=after,
+    )
+
+
+def sync(force_updates=False, *, scheduled=False):
+    if not sync_lock.acquire(False):
+        return "busy"
     try:
         with db() as s:
             source = conn.source_id(s)
+            if not source:
+                return "unconfigured"
             zone = s["zone"]
-            current_auth = s["auth"].get("canvas", {}).copy()
+            auth = s["auth"].get("canvas", {}).copy()
+            generation = s.get("schoolGeneration", 0)
             feed = s.get("calendarUrl") or conn.FEED
-        if not source:
-            return
+            if school_blocked(s, auth):
+                return "blocked"
+            failure = s.get("schoolFailure", {})
+            # A missing opt-in can be corrected by restarting. Other permanent
+            # failures need user action, not an endless background retry.
+            if (
+                scheduled
+                and failure
+                and not failure["transient"]
+                and failure["label"] not in ("Paused", "Session ended")
+            ):
+                return "blocked"
+            if failure.get("retryAfter", 0) > time.time() or (
+                scheduled and failure.get("nextTry", 0) > time.time()
+            ):
+                return "waiting"
         try:
             rows = conn.pull(source, zone, feed)
-            with db() as s:
-                if conn.source_id(s) == source:
-                    apply_course_sync(s, rows, source)
-                    if updates.enabled(s):
-                        updates.request(force_updates)
         except Exception as exc:
-            status = (
-                exc.response.status_code
-                if isinstance(exc, httpx.HTTPStatusError)
-                else None
-            )
             with db() as s:
-                if conn.source_id(s) != source:
-                    return
-                if current_auth.get("developer"):
-                    auth = s["auth"].get("canvas")
-                    if auth != current_auth:
-                        return
-                    if status == 401:
-                        auth["rejected"] = True
-                        reminders(s)
-                        s["error"] = (
-                            "Quercus rejected this credential. Replace it in Settings. Saved tasks kept."
-                        )
-                        return
-                    if isinstance(exc, conn.DevelopmentPaused):
-                        s["error"] = (
-                            "Quercus sync paused. Check Settings. Saved tasks kept."
-                        )
-                        return
-                s["error"] = (
-                    "Sync failed. Previous tasks kept. "
-                    + (f"HTTP {status}. " if status else "")
-                    + "Check your connection or reconnect in Settings."
-                )
+                if not is_current(s, source, generation, auth) or school_blocked(
+                    s, auth
+                ):
+                    return "discarded"
+                school_error(s, auth, exc)
+            return "failed"
+        with db() as s:
+            if not is_current(s, source, generation, auth) or school_blocked(s, auth):
+                return "discarded"
+            apply_course_sync(s, rows, source)
+            if updates.enabled(s):
+                updates.request(force_updates)
+        return "synced"
     finally:
         sync_lock.release()
 
@@ -120,14 +211,12 @@ def send_pending():
 
 
 def worker(stop):
-    next_sync = next_mail = failures = 0
+    next_sync = next_mail = 0
     while not stop.is_set():
         try:
             if now() >= next_sync:
-                sync()
-                with db() as s:
-                    failures = min(5, failures + 1) if s["error"] else 0
-                    next_sync = now() + conn.POLL * (2**failures)
+                sync(scheduled=True)
+                next_sync = now() + conn.POLL
             with db() as s:
                 reminders(s)
             if now() >= next_mail:
@@ -146,12 +235,18 @@ def worker(stop):
 @asynccontextmanager
 async def lifespan(app):
     with db() as s:
-        if s["auth"].get("canvas", {}).get("host", conn.CANVAS) != conn.CANVAS:
-            s["auth"].pop("canvas", None)
-        if s.get("calendarUrl") and not s["calendarUrl"].startswith(conn.CANVAS + "/"):
-            s.pop("calendarUrl")
-        if s["baseline"] and conn.source_id(s) != s["baseline"]:
-            clear_remote(s)
+        auth = s["auth"].get("canvas", {})
+        if auth.get("developer") and auth.get("host") != conn.CANVAS:
+            school_blocked(s, auth)
+        else:
+            if auth.get("host", conn.CANVAS) != conn.CANVAS:
+                s["auth"].pop("canvas", None)
+            if s.get("calendarUrl") and not s["calendarUrl"].startswith(
+                conn.CANVAS + "/"
+            ):
+                s.pop("calendarUrl")
+            if s["baseline"] and conn.source_id(s) != s["baseline"]:
+                clear_remote(s)
     stop = threading.Event()
     job = threading.Thread(target=worker, args=(stop,), daemon=True)
     scanner = threading.Thread(target=updates.worker, args=(stop,), daemon=True)
@@ -189,6 +284,10 @@ async def local_only(request: Request, call_next):
         if not length.isdigit() or int(length) > 6_000_000 or "transfer-encoding" in h:
             return Response(status_code=413)
     res = await call_next(request)
+    if request.url.path == "/":
+        res.headers["X-Nortivation-Launch"] = (
+            "desktop" if getattr(sys, "frozen", False) else "source"
+        )
     res.headers.update(
         {
             "Cache-Control": "no-store",
@@ -218,6 +317,9 @@ def state():
                 "focus",
             )
         }
+        developer = developer_state(s)
+        if developer and developer["status"] == "Rechecking" and s["error"]:
+            public["error"] = "Waiting for a fresh Quercus sync. Saved tasks kept."
         return dict(
             **public,
             taskWeeks={k: planner.task_weeks(t, zone) for k, t in s["tasks"].items()},
@@ -232,7 +334,9 @@ def state():
                 s.get("googleClient") and not os.getenv("GOOGLE_CLIENT_ID")
             ),
             canvas="canvas" in s["auth"],
-            developer=developer_state(s),
+            developer=developer,
+            schoolFailure=s.get("schoolFailure"),
+            launch="desktop" if getattr(sys, "frozen", False) else "source",
             courseUpdates=updates.public(s),
             software=releases.public(),
             syncedCourses=len(s.get("canvasCourses", [])),
@@ -627,8 +731,28 @@ def developer_state(s):
     status = conn.dev_status(auth, now())
     if status is None and not conn.DEV:
         return None
+    if status == "Connected":
+        if s["error"] == DEV_ISSUES["Keychain unavailable"]:
+            status = "Keychain unavailable"
+        elif (
+            s["error"] == LEGACY_PAUSE
+            or s["error"] in DEV_ISSUES.values()
+            or (
+                auth.get("remember")
+                and auth["slot"] not in conn._session
+                and not s.get("schoolFailure")
+            )
+        ):
+            status = "Rechecking"
     return dict(
-        enabled=conn.DEV,
+        enabled=conn.DEV and conn.CANVAS == conn.QUERCUS,
+        restored=bool(
+            status
+            and status != "Paused"
+            and not conn.DEV
+            and conn.RESTORE_SAVED
+            and auth.get("remember")
+        ),
         keychain=conn.DEV and conn.mac_vault() is not None,
         status=status,
         expires=auth.get("expires") if status else None,
@@ -706,6 +830,7 @@ def dev_connect(value, expires, remember):
                         raise HTTPException(409, "Connection changed. Please retry.")
                     if not old:
                         clear_remote(s)
+                    s["schoolGeneration"] = s.get("schoolGeneration", 0) + 1
                     s["auth"]["canvas"] = auth
                     s["alerts"] = [
                         a for a in s["alerts"] if a["task"] != "quercus-access"
@@ -783,8 +908,7 @@ def feed(data: Feed):
 
 @app.post("/api/sync")
 def manual_sync():
-    sync(force_updates=True)
-    return True
+    return {"status": sync(force_updates=True)}
 
 
 class SoftwareAction(Model):
@@ -1085,6 +1209,8 @@ def callback(
                     elif s["auth"].get("canvas", {}).get("user") != auth.get("user"):
                         clear_remote(s)
                     if provider == "canvas":
+                        s["schoolGeneration"] = s.get("schoolGeneration", 0) + 1
+                        s.pop("schoolFailure", None)
                         updates.reset(s)
                     s["auth"][provider] = auth
                 wake.set()
@@ -1097,6 +1223,8 @@ def callback(
 
 
 def clear_remote(s):
+    s["schoolGeneration"] = s.get("schoolGeneration", 0) + 1
+    s.pop("schoolFailure", None)
     chatgpt.stop_auto(s)
     updates.reset(s)
     s.pop("showUpdates", None)

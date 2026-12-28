@@ -10,10 +10,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from dotenv import load_dotenv
+from .startup import load_settings
 
 ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(ROOT / ".env", interpolate=False)
+DEV_SWITCH = load_settings(ROOT)
 
 
 def data_home():

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from . import connections as conn
+from .retry import retry_after
 from .store import db
 from .timetable import DAYS
 
@@ -845,9 +846,10 @@ def scan(force=False, stop=None):
                 and conn.dev_status(auth, int(time.time())) != "Connected"
             ):
                 return
-            if time.time() < s.get("noticeRetry", 0):
+            if s.get("schoolFailure") or time.time() < s.get("noticeRetry", 0):
                 return
             account = conn.source_id(s)
+            school_generation = s.get("schoolGeneration", 0)
             generation = s.get("noticeGeneration", 0)
             term = s.get("term")
             zone = ZoneInfo(s["zone"])
@@ -898,12 +900,8 @@ def scan(force=False, stop=None):
                         entry = {**old, "clipped": old.get("clipped", False)}
                         if status == 429:
                             header = exc.response.headers.get("Retry-After", "")
-                            retry = int(time.time()) + max(
-                                300,
-                                int(header)
-                                if header.isdigit() and len(header) < 9
-                                else 0,
-                            )
+                            stamp = int(time.time())
+                            retry = max(stamp + 300, retry_after(header, stamp))
                     entry.update(
                         attempt=int(time.time()),
                         offering=course,
@@ -915,6 +913,16 @@ def scan(force=False, stop=None):
                         if (
                             not enabled(current)
                             or conn.source_id(current) != account
+                            or current.get("schoolGeneration", 0) != school_generation
+                            or current.get("schoolFailure")
+                            or (
+                                auth.get("developer")
+                                and (
+                                    current["auth"].get("canvas") != auth
+                                    or conn.dev_status(auth, int(time.time()))
+                                    != "Connected"
+                                )
+                            )
                             or current.get("noticeGeneration", 0) != generation
                             or course not in current.get("canvasCourses", [])
                         ):

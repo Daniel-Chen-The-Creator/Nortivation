@@ -23,11 +23,14 @@ def existing_planner():
             conn.request("GET", "/")
             reply = conn.getresponse()
             html = reply.read(8192)
-            return (
+            if not (
                 reply.status == 200
                 and b"<title>Nortivation" in html
                 and b'src="/app.js"' in html
-            )
+            ):
+                return False
+            kind = reply.getheader("X-Nortivation-Launch")
+            return kind if kind in ("desktop", "source") else "unknown"
         except (OSError, http.client.HTTPException):
             time.sleep(0.15)
         finally:
@@ -44,12 +47,29 @@ def show_error(message):
     root.destroy()
 
 
-def serve(sock, probe):
-    from dotenv import load_dotenv
+def reopen_planner(kind):
+    if kind != "desktop":
+        from tkinter import Tk, messagebox
 
-    # Never read a .env from Downloads, a disk image or the launch directory.
-    if not probe:
-        load_dotenv(Path.home() / ".nortivation" / ".env", interpolate=False)
+        root = Tk()
+        root.withdraw()
+        messagebox.showinfo(
+            "Nortivation is already running",
+            (
+                "The source server is using port 8765. Stop it with Control+C in its terminal, or stop its login job."
+                if kind == "source"
+                else "An earlier Nortivation is using port 8765. Choose Quit in its window or stop the source server with Control+C."
+            )
+            + "\n\nThis opens that session. To use the installed settings, exit the previous server and reopen Nortivation.",
+            parent=root,
+        )
+        root.destroy()
+    webbrowser.open(URL)
+
+
+def serve(sock, probe):
+    # store loads the per-user .env before choosing a database. A frozen
+    # build never reads configuration from the bundle or working directory.
     import uvicorn
 
     from nortivation import connections as conn
@@ -244,9 +264,10 @@ def main():
                 sock.bind((HOST, PORT))
                 sock.listen(128)
             except OSError:
-                if existing_planner():
+                previous = existing_planner()
+                if previous:
                     if not probe:
-                        webbrowser.open(URL)
+                        reopen_planner(previous)
                     return 0
                 raise RuntimeError(
                     f"Another program is using port {PORT}. Close it and reopen Nortivation."

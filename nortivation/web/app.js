@@ -158,6 +158,11 @@ async function refresh(force = true) {
     plan = null;
     if (dialog.open && dialog.querySelector(".coachDialog")) dialog.close();
   }
+  const schoolChanged =
+    data.syncing !== live?.syncing ||
+    data.lastSync !== live?.lastSync ||
+    data.developer?.status !== live?.developer?.status ||
+    data.error !== live?.error;
   live = data;
   if (!s) {
     s = live;
@@ -170,11 +175,26 @@ async function refresh(force = true) {
       selected = sessionStorage.weekDate;
   }
   s = live;
+  const panel = dialog.open && dialog.querySelector(".settings .schoolPanel");
+  if (panel && schoolChanged) {
+    const expanded = panel.querySelector("details[open]");
+    const focused = panel.contains(document.activeElement)
+      ? document.activeElement.dataset.act
+      : null;
+    panel.outerHTML = schoolStatus();
+    const next = dialog.querySelector(".schoolPanel");
+    const details = next.querySelector("details");
+    if (expanded && details) details.open = true;
+    if (focused)
+      Array.from(next.querySelectorAll("button"))
+        .find((item) => item.dataset.act === focused)
+        ?.focus({ preventScroll: true });
+  }
   const prev = now;
   clock();
   if (prev && prev.slice(0, 10) !== today && selected === prev.slice(0, 10))
     selected = today;
-  if (force || changed || prev !== now) {
+  if (force || changed || schoolChanged || prev !== now) {
     if (document.activeElement?.id !== "search" || force) render();
     notify();
   }
@@ -592,7 +612,7 @@ function weekShelf(w) {
   const empty = !s.canvas
     ? `Connect Quercus for assignment suggestions. ${button("settings", "", "Settings", "text")}`
     : s.error
-      ? "Sync paused. Check Quercus in Settings."
+      ? "Check the latest sync message in Settings."
       : mine.some((t) => t.source === "Canvas")
         ? "No more suggestions for this week."
         : "No matching Quercus assignments this week.";
@@ -977,14 +997,16 @@ function render() {
     .map(([v, title]) => button(v, v, title, view === v ? "active" : ""))
     .join("");
   $("#tools").innerHTML =
-    button(
-      "sync",
-      "sync",
-      "",
-      "square " + (s.syncing ? "spin" : ""),
-      "",
-      "Sync now",
-    ) +
+    (schoolBlocked(s.developer)
+      ? ""
+      : button(
+          "sync",
+          "sync",
+          "",
+          "square " + (s.syncing ? "spin" : ""),
+          "",
+          s.syncing ? "Syncing…" : "Sync now",
+        )) +
     button(
       "alerts",
       "bell",
@@ -1424,10 +1446,20 @@ function taskForm(t, day = selected, time = "09:00") {
 }
 const downloadURL =
   "https://github.com/Daniel-Chen-The-Creator/Nortivation/releases/latest";
+function schoolBlocked(d) {
+  return ["Paused", "Rejected", "Expired", "Session ended"].includes(d?.status);
+}
 function schoolStatus() {
   const d = s.developer;
   const rows = Object.values(s.tasks).filter((t) => t.source === "Canvas");
+  const blocked = schoolBlocked(d);
+  const failure = s.schoolFailure;
+  const desktop = s.launch ? s.launch === "desktop" : s.software?.desktop;
+  const waiting = failure?.retryAfter > Date.now() / 1000;
   const status =
+    (s.syncing && "Syncing…") ||
+    (!blocked && d?.status !== "Rechecking" && failure?.label) ||
+    (s.error && d?.status === "Connected" && "Sync issue") ||
     d?.status ||
     (s.canvas
       ? "Connected via OAuth"
@@ -1436,29 +1468,39 @@ function schoolStatus() {
         : "Not connected");
   const expiry = d?.expires ? local(d.expires).replace("T", " ") : "";
   const action = d?.enabled && (!s.canvas || d.status);
-  const hint =
-    d?.status === "Paused"
-      ? "Developer mode is off. Cached tasks are still available."
-      : d?.status === "Session ended"
-        ? "The temporary session ended. Connect again to resume."
-        : d?.status === "Rejected"
-          ? "Quercus rejected the connection. Check your access and replace the credential."
-          : d?.status === "Expired"
-            ? "The expiry you entered has passed. Replace the credential to resume."
-            : "";
+  const startup = desktop
+    ? "Choose Quit in the desktop window. Check ~/.nortivation/.env and reopen the app."
+    : "Stop the server with Control+C or stop its login job. Check the project .env and restart.";
+  const hint = {
+    Paused:
+      "Personal testing is off or the school has changed. Only the author testing their own Quercus account should set NORTIVATION_QUERCUS_DEV=1. Leave your saved connection in place.",
+    Rechecking: "Waiting for a fresh sync. Saved tasks are still available.",
+    "Session ended": "The temporary session ended. Connect again to resume.",
+    Rejected: "Quercus rejected this credential (HTTP 401). Check your access.",
+    Expired: "Your recorded expiry has passed.",
+  }[d?.status];
+  const replacement =
+    d?.status === "Rejected" || d?.status === "Expired"
+      ? d.enabled
+        ? " Replace your credential to resume."
+        : " Use the original test setup to renew personal access."
+      : "";
   return `<section class="schoolPanel">
  <div class="row wrap between"><b>Quercus / Canvas</b><span class="connectionState ${s.error || hint ? "attention" : ""}">${esc(status)}</span></div>
- <p>${esc(s.canvasHost)} · Checks every ${s.poll}s while running.</p>
+ <p>${esc(s.canvasHost)} · ${blocked ? "Sync stopped · saved tasks kept" : `Normally checks every ${s.poll}s`}</p>
  ${s.canvas ? `<div class="syncCounts"><span><b>${s.syncedCourses}</b> Courses</span><span><b>${rows.length}</b> Assignments</span><span><b>${rows.filter((t) => !t.done).length}</b> Open</span></div>` : ""}
  ${s.lastSync ? `<p>Last successful sync · ${local(s.lastSync).replace("T", " ")}</p>` : ""}
  ${expiry ? `<p>Access expiry · ${expiry} (${esc(s.zone)})<br>${d.remember ? "Mac Keychain" : "Temporary session"} · Reminders at 72h and 24h.</p>` : ""}
- ${hint || s.error ? `<p class="syncProblem">${esc(hint || s.error)}</p>` : ""}
+ ${hint || s.error ? `<p class="syncProblem">${esc((hint || s.error) + replacement)}</p>` : ""}
  <div class="row wrap">
  ${action ? button("testQuercus", "", d.status ? "Replace token" : "Connect test account", "primary") : ""}
- ${s.canvas || s.feed ? button("sync", "sync", "Sync now", "outline") : ""}
+ ${(s.canvas || s.feed) && !blocked && !waiting && !s.syncing ? button("sync", "sync", "Sync now", "outline") : ""}
  ${s.canvas ? button("disconnect", "", "Disconnect", "outline", "canvas") : s.canCanvas ? button("connect", "", "Connect Quercus / Canvas", "primary", "canvas") : ""}
  </div>
  ${action ? "<p>Developer testing only · Your own Quercus account.</p>" : !s.canvas && !s.canCanvas ? "<p>Use the private calendar feed below. Full API access needs a school-approved OAuth key.</p>" : ""}
+ ${waiting ? `<p>Retry after ${local(failure.retryAfter).replace("T", " ")} · ${esc(s.zone)}</p>` : ""}
+ <details ${blocked ? "open" : ""}><summary>Running the ${desktop ? "desktop app" : "source version"} · v${esc(s.software?.current)}</summary><p>${startup} Refreshing the page cannot reload settings. Port 8765 can only serve one copy.</p></details>
+ ${d?.restored ? "<p>Using your Mac’s saved test connection. New credentials require the original developer setup.</p>" : ""}
  ${markerSettings()}</section>`;
 }
 
@@ -1500,13 +1542,13 @@ async function testSchool(f, fields) {
 }
 function schoolWarning() {
   const d = s.developer;
-  if (!d?.status) return "";
+  if (!d?.status || d.status === "Rechecking") return "";
   const remaining = d.expires - Date.now() / 1000;
   if (d.status === "Connected" && remaining > 72 * 3600) return "";
   const msg =
     d.status === "Connected"
       ? `Quercus access expires ${local(d.expires).replace("T", " ")} · ${esc(s.zone)}`
-      : `Quercus sync paused · ${esc(d.status)}. Saved tasks kept.`;
+      : `Quercus · ${esc(d.status)}. Saved tasks kept.`;
   return `<div class="error row wrap between"><span>${msg}</span>${button("settings", "settings", "Review connection", "outline")}</div>`;
 }
 
@@ -2156,12 +2198,22 @@ async function act(b) {
     dialog.close();
   }
   if (a === "sync") {
-    if (!s.canvas && !s.feed) return settings();
+    if ((!s.canvas && !s.feed) || schoolBlocked(s.developer)) return settings();
     b.classList.add("spin");
-    await api("sync", {});
-    await refresh();
-    if (b.closest(".schoolPanel") && dialog.open) settings();
-    toast(s.error || (s.syncing ? "Sync in progress" : "Sync checked"));
+    try {
+      const result = await api("sync", {});
+      await refresh();
+      toast(
+        result.status === "busy" || s.syncing
+          ? "Sync in progress"
+          : s.error ||
+              (result.status === "synced"
+                ? "Sync completed"
+                : "Check the connection in Settings."),
+      );
+    } finally {
+      b.classList.remove("spin");
+    }
     return;
   }
   if (a === "desktop") {
