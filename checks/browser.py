@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -63,8 +64,13 @@ def running(home, *, outlook=False):
         yield
     finally:
         if proc.poll() is None:
-            proc.terminate()
-        proc.wait(timeout=20)
+            if os.name == "posix":
+                proc.send_signal(signal.SIGINT)
+            else:
+                proc.terminate()
+        result = proc.wait(timeout=20)
+    if os.name == "posix" and result:
+        raise RuntimeError(f"Source server failed to stop cleanly ({result})")
 
 
 def check_school(page):

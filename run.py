@@ -48,7 +48,7 @@ if __name__ == "__main__":
                 "unknown": "Quit the previous Nortivation app or stop its source server.",
             }.get(kind, "Check which program is using port 8765.")
             raise SystemExit("Nortivation could not start. " + message) from None
-        LocalServer(
+        server = LocalServer(
             uvicorn.Config(
                 "nortivation.app:app",
                 host=HOST,
@@ -56,4 +56,11 @@ if __name__ == "__main__":
                 access_log=False,
                 proxy_headers=False,
             )
-        ).run(sockets=[sock])
+        )
+        try:
+            server.run(sockets=[sock])
+        except KeyboardInterrupt:
+            # Uvicorn replays Ctrl+C after shutting down its workers and listener.
+            pass
+        if not server.started:
+            raise SystemExit("Nortivation could not start.")
