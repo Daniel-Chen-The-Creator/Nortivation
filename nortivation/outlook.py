@@ -10,10 +10,10 @@ from pydantic import Field, ValidationError, model_validator
 
 from . import connections as conn
 from . import mail_auth as auth
+from . import mail_digest, mail_sync, updates
 from . import mail_extract as extract
 from . import mail_graph as graph
 from . import mail_store as mail
-from . import mail_sync, updates
 from .store import db, reminders
 from .tasks import Task, WeekChoice, choose_in, save_in
 from .timetable import Model
@@ -70,6 +70,7 @@ class Settings(Account):
     days: Literal[1, 7, 30] = 7
     rules: list[Source] = Field(max_length=40)
     opportunities: bool = False
+    morning: bool = True
     keywords: list[str] = Field(default_factory=list, max_length=20)
     rebuild: bool = False
 
@@ -115,8 +116,9 @@ def disconnect(data: Account):
 def sources(data: Account):
     with auth.gate, db() as s:
         box = bound(s, data)
-        return box.get(
-            "rules", dict(days=7, rules=[], opportunities=False, keywords=[])
+        return dict(
+            box.get("rules", dict(days=7, rules=[], opportunities=False, keywords=[])),
+            morning=box.get("morning", True),
         )
 
 
@@ -126,7 +128,7 @@ def configure(data: Settings):
         not word.isprintable() or not 1 <= len(word) <= 60 for word in data.keywords
     ):
         raise HTTPException(422, "Use up to 20 short, non-empty keywords.")
-    settings = data.model_dump(exclude={"binding", "rebuild"})
+    settings = data.model_dump(exclude={"binding", "rebuild", "morning"})
     if len({mail.key(row) for row in settings["rules"]}) != len(settings["rules"]):
         raise HTTPException(422, "Remove duplicate source rules.")
     with auth.gate, db() as s:
@@ -141,6 +143,9 @@ def configure(data: Settings):
             mail.clear_sources(s)
             box["rules"] = settings
             box["offering"] = mail.offering(s)
+        box["morning"] = data.morning
+        if not data.morning:
+            box.pop("daily", None)
     mail_sync.wake.set()
     return True
 
@@ -248,14 +253,25 @@ def find(s, uid):
 def overview():
     with db() as s:
         box = mail.workspace(s)
-        mail.purge(box, stamp())
+        now = stamp()
+        mail.purge(box, now)
+        mail_digest.refresh(s, now)
         rows = mail.listed(s)
         return dict(
             items=rows,
             review=sum(r["state"] in ("review", "conflict") for r in rows),
-            daily=box.get("daily"),
+            daily=mail_digest.visible(box, rows),
             **connection_view(s, box),
         )
+
+
+@router.post("/read-brief")
+def read_brief():
+    with db() as s:
+        summary = mail.workspace(s).get("daily")
+        if summary:
+            summary["read"] = True
+    return True
 
 
 @router.post("/paste")

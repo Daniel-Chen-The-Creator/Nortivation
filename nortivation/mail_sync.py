@@ -7,10 +7,10 @@ import time
 from contextvars import ContextVar
 
 from . import mail_auth as auth
+from . import mail_digest, store
 from . import mail_graph as graph
 from . import mail_store as mail
 from . import mail_vault as vault
-from . import store
 
 # A support configuration may enable httpx INFO or httpcore DEBUG. Suppress the
 # entire transport trace in this context, including query strings and headers.
@@ -194,6 +194,7 @@ class Job:
                 ):
                     box.pop(k, None)
                 box.update(cursor=sealed, synced=stamp)
+                mail_digest.refresh(s, stamp, synced=True)
             else:
                 self.progress = dict(next=sealed, count=count, seen=seen)
                 box["progress"] = self.progress
@@ -276,6 +277,9 @@ def sync(*, manual=False, expected="", background=False, stop=None):
         with store.db() as s:
             box = mail.workspace(s)
             now = clock()
+            if not auth.updating():
+                mail.purge(box, now)
+                mail_digest.refresh(s, now)
             if expected and expected != binding(box):
                 raise Stopped
             if not ready(s, box, manual, now):

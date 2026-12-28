@@ -11,6 +11,7 @@ from . import planner, updates
 from .connections import fingerprint
 from .timetable import Model, occurrences
 
+MORNING = (7, 13)
 DEFAULT_LIMITS = dict(start="08:00", end="22:00", daily=[120] * 7)
 
 
@@ -370,10 +371,37 @@ def retime(s, now):
         s["lastRetime"] = stamp
 
 
+def report_data(s):
+    """Older reports can leave the planner. Exclude private totals, blocks and time."""
+    restricted = {tid for tid, t in s["tasks"].items() if t.get("privateStudy")}
+
+    def allowed(row):
+        return row.get("task") not in restricted and not row.get("privateStudy")
+
+    focus = s["focus"]
+    return dict(
+        s,
+        tasks={k: v for k, v in s["tasks"].items() if k not in restricted},
+        focus=dict(
+            focus,
+            active=focus["active"]
+            if focus["active"] and allowed(focus["active"])
+            else None,
+            history=[row for row in focus["history"] if allowed(row)],
+        ),
+        weekPlans={
+            key: dict(
+                plan, slots=[row for row in plan.get("slots", []) if allowed(row)]
+            )
+            for key, plan in s.get("weekPlans", {}).items()
+        },
+    )
+
+
 def reports(s, now):
     cfg = s.get("coachSettings", {})
     for mode, kind, begin, end in [
-        ("morning", "Morning brief", 7, 13),
+        ("morning", "Morning brief", *MORNING),
         ("evening", "Evening review", 19, 24),
         ("weekly", "Weekly review", 17, 24),
     ]:
@@ -387,7 +415,7 @@ def reports(s, now):
         key = f"report-{mode}-{now.date()}"
         if key in s["sent"]:
             continue
-        summary = overview(s, now)
+        summary = overview(report_data(s), now)
         meetings = (
             sorted(
                 (

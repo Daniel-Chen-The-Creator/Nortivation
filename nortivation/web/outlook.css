@@ -227,3 +227,21 @@
   accent-color: var(--purple);
   flex-shrink: 0;
 }
+.mailDigest {
+  width: 100%;
+  padding: 0 0 12px;
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  color: var(--purple);
+  white-space: normal;
+  text-align: left;
+}
+.mailDigest small {
+  font-weight: 450;
+  color: var(--ink);
+  line-height: 1.5;
+}
+#mailDaily .mailRow:first-of-type {
+  margin-top: 10px;
+}

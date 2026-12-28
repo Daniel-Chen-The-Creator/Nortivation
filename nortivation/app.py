@@ -494,6 +494,8 @@ def focus_change(
                 title=task["title"] if task else "General study",
                 since=milliseconds(),
             )
+            if task and task.get("privateStudy"):
+                clock["active"]["privateStudy"] = True
         elif action in ("pause", "resume", "finish"):
             if not current:
                 raise HTTPException(409, "No active session.")
@@ -657,6 +659,8 @@ def read():
     with db() as s:
         for a in s["alerts"]:
             a["read"] = True
+        if s.outlook.get("daily"):
+            s.outlook["daily"]["read"] = True
     return True
 
 

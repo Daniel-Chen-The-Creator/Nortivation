@@ -300,6 +300,8 @@ export function createOutlook({
         <div>${btn("new-source", "Add opportunity source", "outline", "opportunity", "plus")}</div>
         <label>Optional keywords · separate with commas<input name="keywords" maxlength="1200" value="${esc(prefs.keywords.join(", "))}" placeholder="research, internship"></label>
       </div>
+      <label class="mailCheck"><input type="checkbox" name="morning" ${prefs.morning ? "checked" : ""}>Morning brief in Notifications</label>
+      <small>Once between 7 am and 1 pm in your campus time zone, after a successful check. Shown here only.</small>
       ${prefs.rules.length ? `<label class="mailCheck"><input type="checkbox" name="rebuild" ${["large", "expired", "loop", "invalid", "limit"].includes(data.syncIssue) ? "checked" : ""}>Rebuild Inbox from this range</label><small>Changes or a rebuild clear previous Outlook evidence and suggestions. Your local tasks and timer history stay.</small>` : ""}
       <small>We check sender, subject and date locally before reading any matching message. ${data.paused ? "Sync stays paused until you resume." : "Saving starts the check if there are active sources."}</small>
       <div class="row wrap"><button class="primary">Confirm sources</button>${btn("card", "Cancel", "text")}</div>
@@ -348,6 +350,7 @@ export function createOutlook({
       rules,
       days: +form.elements.days.value,
       opportunities: form.elements.opportunities.checked,
+      morning: form.elements.morning.checked,
       keywords: form.elements.keywords.value
         .split(",")
         .map((w) => w.trim())
@@ -572,6 +575,7 @@ export function createOutlook({
     );
   }
   async function act(action, id, el) {
+    if (action === "daily") return daily();
     if (action === "card") return returnToCard();
     if (action === "authorize") {
       await call("connect", { consent: true });
@@ -660,8 +664,51 @@ export function createOutlook({
       dialog.querySelector(".dialogBody")?.replaceChildren();
     }
   }
+  const groupNames = {
+    classes: "Today’s classes",
+    soon: "Due in 72 hours",
+    review: "Conflicts & review",
+    opportunities: "Opportunities",
+  };
+  async function daily() {
+    const brief = data.daily;
+    if (!brief) return;
+    const byID = new Map(data.items.map((r) => [r.id, r]));
+    const groups = Object.entries(brief.groups).map(([key, ids]) => {
+      const list = ids.map((id) => byID.get(id)).filter(Boolean);
+      if (!list.length) return "";
+      return `<section><b>${groupNames[key]}</b>${list.map(reviewRow).join("")}</section>`;
+    });
+    modal(
+      "Course mail · Morning brief",
+      `<div class="mailUI mailStack" id="mailDaily">
+      <p>${pretty(brief.date, { weekday: "long", month: "short", day: "numeric" })} · ${esc(state().zone)}<br><small>As of ${fmt(brief.at)} · In this app only</small></p>
+      ${groups.join("")}
+      <div class="row wrap">${btn("review", "Review course mail", "outline")}${button("alerts", "left", "Notifications", "text")}</div>
+      </div>`,
+    );
+    if (!brief.read) {
+      await call("read-brief");
+      await refresh(false);
+    }
+  }
   function inbox() {
-    return `<div class="mailInbox row between wrap">${btn("review", data.review ? `Review (${data.review})` : "Review course mail", "outline", "", "bell")}${btn("paste", "Paste a course email", "text")}</div>`;
+    const brief = data.daily;
+    const summary =
+      brief &&
+      Object.entries(brief.groups)
+        .filter(([, ids]) => ids.length)
+        .map(([key, ids]) => groupNames[key] + " · " + ids.length)
+        .join("   /   ");
+    return `<div class="mailInbox">
+      ${
+        brief
+          ? `<button class="mailDigest" data-act="mail-daily" type="button">
+      <strong>${!brief.read ? "● " : ""}Course mail · Morning brief</strong>
+      <small>${summary}</small></button>`
+          : ""
+      }
+      <div class="row between wrap">${btn("review", data.review ? `Review (${data.review})` : "Review course mail", "outline", "", "bell")}${btn("paste", "Paste a course email", "text")}</div></div>`;
   }
   return {
     load,
@@ -674,7 +721,7 @@ export function createOutlook({
     suggestions,
     chip,
     reviewRow,
-    count: () => data.review,
+    count: () => data.review + (data.daily && !data.daily.read ? 1 : 0),
     hasMail: () => courseItems().length > 0,
   };
 }

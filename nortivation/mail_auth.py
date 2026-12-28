@@ -220,6 +220,7 @@ def forget(box):
         "loginIssue",
         "cleanupIssue",
         "aiEnabled",
+        "morning",
     ):
         box.pop(name, None)
 
