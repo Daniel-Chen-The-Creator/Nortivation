@@ -123,6 +123,11 @@ def match(meta, rules, since, now):
     subject = meta.get("subject") or ""
     if not isinstance(subject, str) or len(subject) > 1000:
         return None
+    return source_rule(sender, subject, rules)
+
+
+def source_rule(sender, subject, rules):
+    """Require a single exact sender match, optionally narrowed by subject."""
     sections = extract.sections(subject)
     codes = extract.subject_codes(subject)
     courses = []

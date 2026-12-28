@@ -154,11 +154,17 @@ Local English rules look for dates, weekdays, week numbers and class labels such
 
 ## Outlook course mail
 
-In builds with **Settings → Outlook · Course mail**, choose **Paste a course email** for local review without a Microsoft registration, a school connection or AI. Enter the course, section and original sent time. Paste only the new text. Choose **Find items** and check each suggestion. A dated task can be reviewed before a timetable is available.
+**OneDrive folder sync** is built into the desktop installers. You need no separate Python, script or Microsoft app registration in Nortivation.
+
+1. Use a dedicated private folder in your school OneDrive. Sync it to this computer and keep the files available offline. Use the [Power Automate setup guide](docs/outlook.md#onedrive-folder-sync) to save selected new Outlook messages as `.eml` files if school policy allows it. You can also place an allowed Outlook download in the folder yourself.
+2. Go to **Settings → Outlook · Course mail → Choose OneDrive folder**. Select that local folder, optionally restrict senders, then choose **Start folder sync**. This reads existing files too. The app checks about every 20 seconds while open and awake and remembers your choice after a restart.
+3. Open **Notifications → Review** and compare each suggestion with the original. **Manage folder** changes filters or disconnects the folder. The app leaves files and your cloud flow alone.
+
+For a single notice, choose **Paste a course email** for local review without a Microsoft registration, a school connection or AI. Enter the course, section and original sent time. Paste only the new text. Choose **Find items** and check each suggestion. A dated task can be reviewed before a timetable is available.
 
 For a configured desktop client, choose **Connect Outlook → Continue with Microsoft**. Read the permission screen first. Delegated `Mail.Read` covers your mailbox. Nortivation applies filters locally. In **Manage sources**, confirm exact sender addresses, courses, optional sections and the last 1, 7 or 30 days of Inbox items. The default is seven days. Optionally add separate **Opportunities** senders and keywords. School consent policies apply. See the [publisher setup and connection guide](docs/outlook.md).
 
-- Check the last successful sync in Settings. The app polls about every five minutes while open and awake. **Pause** persists across restarts. **Resume** catches up. The optional morning brief appears in Notifications once per account during the campus morning window after a successful check.
+- Check the last successful sync in Settings. Direct Inbox sync runs about every five minutes while open and awake. **Pause** persists across restarts. **Resume** catches up. The optional morning brief appears in Notifications once per account during the campus morning window after a successful check.
 - Open a dated class badge or use **Notifications → Review** to compare short evidence and any conflicting dates. The original timetable stays intact. **Open in Outlook** uses a validated Microsoft link when available.
 - Below **Study plan**, choose **Add to this week** in **Study suggestions**. Only selected work enters **My tasks** and the weekly focus pickers. The × removes that week's selection and preserves the task, deadline and timer history. For conflicting Quercus deadlines, choose the source explicitly.
 - **Privacy & access** lets you clear saved details, disconnect or opt in to a one-item ChatGPT summary with a masked preview and separate confirmation. No automatic forwarding or mailbox changes. Keep your profile and backups private. See [Outlook data handling](SECURITY.md#outlook-course-mail).

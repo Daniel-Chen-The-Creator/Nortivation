@@ -82,6 +82,12 @@ UNSAFE = re.compile(
     r"\b(?:ignore (?:all |any )?(?:previous|prior) instructions|system prompt|forward my inbox|run (?:this|the) command|click this link)\b",
     re.I,
 )
+DELIVERY_TEST = re.compile(
+    r"^(?:(?:this is|it's) (?:just |only )?a )?test[.!]*$"
+    r"|\btest (?:e-?mail|message|notification)\b"
+    r"|\b(?:e-?mail|sync|delivery|connection|flow|import|export) test\b",
+    re.I,
+)
 TZ_NAMES = {
     "toronto": "America/Toronto",
     "eastern": "America/Toronto",
@@ -499,6 +505,7 @@ def extract(
     campus,
     *,
     trusted=False,
+    unverified="Unverified pasted text",
     opportunities=False,
     keywords=(),
 ):
@@ -511,7 +518,7 @@ def extract(
     anchor = datetime.fromtimestamp(sent, zone).date() if sent else None
     common = []
     if not trusted:
-        common.append("Unverified pasted text")
+        common.append(unverified)
     if not anchor:
         common.append("Missing sent time")
     if rule.get("type") == "opportunity":
@@ -650,7 +657,11 @@ def extract(
                 kind = "Rescheduled"
             elif re.search(r"\bquiz(?:zes)?\b", line, re.I):
                 kind = "Quiz"
-            elif re.search(r"\b(?:exam(?:ination)?|midterm|test)\b", line, re.I):
+            elif re.search(
+                r"\b(?:exam(?:ination)?|midterm|test)\b",
+                DELIVERY_TEST.sub(" ", line),
+                re.I,
+            ):
                 kind = "Exam"
             elif PREP.search(line):
                 kind = "Prepare"

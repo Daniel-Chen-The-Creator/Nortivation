@@ -9,7 +9,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 HOST, PORT = "127.0.0.1", 8765
 URL = f"http://{HOST}:{PORT}"
 
@@ -137,7 +137,7 @@ def controller(worker, probe):
     import tkinter as tk
     from tkinter import ttk
 
-    from nortivation import releases
+    from nortivation import mail_picker, releases
 
     root = tk.Tk()
     root.title("Nortivation")
@@ -222,6 +222,8 @@ def controller(worker, probe):
         ):
             root.destroy()
         else:
+            if not probe:
+                mail_picker.poll(root)
             root.after(200, poll)
 
     if probe:
@@ -240,10 +242,13 @@ def controller(worker, probe):
 def check_mail_runtime(probe):
     """Only in a marked disposable installation. No sign-in or Keychain access."""
     import ssl
+    from tkinter import filedialog
 
     import certifi
     import msal
 
+    if not callable(filedialog.askdirectory):
+        raise RuntimeError("The native folder dialog is missing")
     if not ssl.create_default_context(cafile=certifi.where()).get_ca_certs():
         raise RuntimeError("Missing certificate authorities")
     if not callable(msal.PublicClientApplication.acquire_token_interactive):

@@ -24,6 +24,7 @@ from . import (
     coach,
     insights,
     mail_digest,
+    mail_folder,
     mail_sync,
     outlook,
     planner,
@@ -266,12 +267,15 @@ async def lifespan(app):
     scanner = threading.Thread(target=updates.worker, args=(stop,), daemon=True)
     companion = threading.Thread(target=coach.worker, args=(stop,), daemon=True)
     inbox = threading.Thread(target=mail_sync.worker, args=(stop,), daemon=True)
+    folder = threading.Thread(target=mail_folder.worker, args=(stop,), daemon=True)
+    folder.start()
     inbox.start()
     companion.start()
     scanner.start()
     job.start()
     yield
     stop.set()
+    mail_folder.wake.set()
     mail_sync.shutdown()
     wake.set()
     updates.request()
@@ -279,6 +283,7 @@ async def lifespan(app):
     scanner.join(timeout=2)
     companion.join(timeout=2)
     inbox.join(timeout=2)
+    folder.join(timeout=2)
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)

@@ -18,6 +18,18 @@ def main():
     ):
         raise SystemExit("Use the isolated browser check.")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+    if (Path.home() / "folder-fixture").exists():
+        from nortivation import mail_picker
+
+        inbox = Path.home() / "Nortivation-Inbox"
+        with patch.object(
+            mail_picker,
+            "choose",
+            side_effect=["", str(inbox), str(inbox.parent / "Other")],
+        ):
+            runpy.run_module("run", run_name="__main__")
+        return
+
     from test_mail_auth import ACCOUNT, CLIENT, GRANT
     from test_mail_graph import DELTA, NOW, body, entry, page
     from test_mail_workflow import Rows, assignment

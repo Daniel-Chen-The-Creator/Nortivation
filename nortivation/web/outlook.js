@@ -26,7 +26,11 @@ export function createOutlook({
   const source = (row) =>
     [
       row.canvasId ? "Quercus" : "",
-      row.provider === "Paste" ? "Pasted email" : "Outlook",
+      row.provider === "Paste"
+        ? "Pasted email"
+        : row.provider === "OneDrive"
+          ? "OneDrive"
+          : "Outlook",
     ]
       .filter(Boolean)
       .join(" + ");
@@ -53,6 +57,14 @@ export function createOutlook({
     const previous = data;
     data = next || { items: [], review: 0, unavailable: true };
     if (changed) {
+      if (
+        previous.folder?.version !== data.folder?.version &&
+        dialog.open &&
+        dialog.querySelector("#mailFolder:not([data-saving]), #mailPicking")
+      ) {
+        dialog.close();
+        toast("The folder connection changed. Reopen Settings to check it.");
+      }
       const ids = new Set(data.items.map((row) => row.id));
       const rebound = previous.binding !== data.binding;
       if (dialog.open && dialog.querySelector(".mailInbox")) {
@@ -158,9 +170,14 @@ export function createOutlook({
       : "";
   function watch() {
     clearTimeout(monitor);
+    const folder = data.folder;
     if (
       data.signingIn ||
       data.syncing ||
+      (folder?.enabled &&
+        !folder.paused &&
+        !folder.issue &&
+        (folder.scanning || folder.pending || !folder.checked)) ||
       (data.connected &&
         data.sourceCount &&
         !data.synced &&
@@ -232,6 +249,65 @@ export function createOutlook({
       </div>
       <p class="mailHint">Checks every 5 minutes while open and awake. ${data.durable ? "Your sign-in uses system secure storage." : ""}</p>`;
   }
+  const folderIssues = {
+    permission:
+      "Allow Nortivation to read this folder in system settings, then check again.",
+    limit:
+      "Keep up to 2,000 email files and 10,000 entries here. Move older exports to a different folder.",
+    replaced:
+      "This folder changed on disk. Choose the folder again before importing.",
+    missing:
+      "Folder unavailable. Check OneDrive or choose its new location. We’ll retry automatically.",
+    retry: "Folder check interrupted. We’ll retry automatically.",
+  };
+  function folderPanel() {
+    const f = data.folder;
+    if (!f) return "";
+    const guide = btn("folder-guide", "Set up Power Automate", "text");
+    const heading = `<div class="row mailFolderTitle">${icon("folder")}<b>OneDrive folder</b></div>`;
+    if (!f.enabled)
+      return `<div class="mailFolder">${heading}
+        <p>Import course mail from a synced folder without signing in to Outlook here. Use Power Automate to save new mail as .eml files, or drop in an export yourself.</p>
+        <div class="row wrap">${btn("folder-pick", "Choose OneDrive folder", data.configured ? "outline" : "primary", f.version)}${guide}</div>
+      </div>`;
+    const c = f.counts;
+    const status = f.paused
+      ? "Paused"
+      : f.issue
+        ? "Needs attention"
+        : f.scanning || !f.checked
+          ? "Checking…"
+          : f.pending
+            ? "Importing…"
+            : "Watching";
+    const stats = [
+      [c.matched || 0, "with suggestions"],
+      [c.duplicate, c.duplicate === 1 ? "duplicate" : "duplicates"],
+      [c.filtered, "filtered out"],
+      [c.empty, "without suggestions"],
+      [c.large, "too large"],
+      [c.invalid, "unsupported"],
+      [f.skipped, "skipped"],
+      [f.pending, "pending"],
+    ]
+      .filter(([n], i) => i === 0 || n)
+      .map(([n, label]) => n + " " + label)
+      .join(" · ");
+    return `<div class="mailFolder">
+      <div class="row between wrap">${heading}<span role="status" class="mailTag ${f.paused || f.issue ? "attention" : ""}">${status}</span></div>
+      <p><b>${esc(f.name)}</b> · ${f.rules ? f.rules + (f.rules === 1 ? " source" : " sources") : "All .eml files"}</p>
+      ${f.issue ? `<p class="mailWarning">${folderIssues[f.issue] || folderIssues.retry}</p>` : ""}
+      ${f.unreadable ? `<p class="mailWarning">${f.unreadable} unavailable. Mark the folder “Always keep on this device” in OneDrive. We’ll retry.</p>` : ""}
+      ${f.files === 0 && !f.issue && !f.unreadable ? "<p>Waiting for .eml files. Check the flow’s run history and OneDrive sync.</p>" : ""}
+      ${f.files || f.skipped ? `<p>${f.files} email ${f.files === 1 ? "file" : "files"} · ${stats}</p>` : ""}
+      <p class="mailHint">${f.checked ? "Checked " + fmt(f.checked) + " · " : ""}${f.lastImport ? "Last import " + fmt(f.lastImport) + " · " : ""}${f.paused ? "Folder checks are off." : "Checks every 20 seconds while open and awake."}</p>
+      <div class="row wrap">
+        ${!f.paused && !f.scanning ? btn("folder-sync", "Check now", "outline", f.version, "sync") : ""}
+        ${btn(f.paused ? "folder-resume" : "folder-pause", f.paused ? "Resume folder" : "Pause folder", f.paused ? "primary" : "text", f.version)}
+        ${btn("folder-manage", "Manage folder", "text", f.version)}
+      </div><div class="row wrap">${guide}</div>
+    </div>`;
+  }
   function card() {
     const status = data.signingIn
       ? "Signing in…"
@@ -239,15 +315,21 @@ export function createOutlook({
         ? data.authorization
           ? "Authorization required"
           : "Authorized"
-        : "Not connected";
+        : data.folder?.enabled
+          ? data.folder.paused
+            ? "Folder paused"
+            : data.folder.issue
+              ? "Check folder"
+              : "Folder active"
+          : "Not connected";
     return `<section id="outlookCard" class="mailUI">
-      <div class="row between wrap"><b>Outlook · Course mail</b><span class="mailTag ${data.authorization ? "attention" : ""}" role="status">${status}</span></div>
+      <div class="row between wrap"><b>Outlook · Course mail</b><span class="mailTag ${data.authorization || data.folder?.issue || data.folder?.paused ? "attention" : ""}" role="status">${status}</span></div>
       ${
         data.signingIn
           ? `<p>Finish signing in with Microsoft in your browser. You can close the Microsoft tab if you cancel.</p>${btn("cancel", "Cancel sign-in", "outline", data.signInId)}`
           : data.connected
             ? connected()
-            : `<p>Find room changes, deadlines and preparation in your Inbox. Start with the last 7 days and choose exactly which senders to include.</p>`
+            : `<p>Find room changes, deadlines and preparation. Connect your Inbox directly, paste a message or use a OneDrive folder.</p>`
       }
       ${note(data.loginIssue)}
       ${data.cleanupIssue ? `<p class="mailWarning">A previous sign-in could not be removed from secure storage. Unlock it and retry cleanup. You can also revoke access in your Microsoft account.</p>${btn("cleanup", "Retry cleanup")}` : ""}
@@ -256,18 +338,20 @@ export function createOutlook({
           ? `<div class="row wrap">
        ${!data.connected ? btn("connect", "Connect Outlook", "outline") : ""}
        ${btn("paste", "Paste a course email", "text")}
-       ${data.connected || data.items.length ? btn("review", "Review (" + data.review + ")", "text") : ""}
+       ${data.connected || data.folder?.enabled || data.items.length ? btn("review", "Review (" + data.review + ")", "text") : ""}
       </div>`
           : ""
       }
+      ${folderPanel()}
       ${
-        !data.signingIn && (data.connected || data.items.length)
+        !data.signingIn &&
+        (data.connected || data.folder?.enabled || data.items.length)
           ? `<details><summary>Privacy &amp; access</summary>
         <p>Only local suggestions and short evidence are kept. No mailbox changes. Unadopted details expire after 30 days.</p>
         <div class="row wrap">${btn("ai", "Mail summaries · " + (data.aiEnabled ? "On" : "Off"), "outline")}</div>
         <div class="row wrap">
          ${data.connected && !data.authorization ? btn("connect", "Switch account", "text") : ""}
-         ${data.items.length || data.synced || data.partial ? btn("clear", "Clear saved mail details", "text", data.binding) : ""}
+         ${data.items.length || data.synced || data.partial || data.folder?.enabled ? btn("clear", "Clear saved mail details", "text", data.binding) : ""}
          ${data.connected ? btn("disconnect", "Disconnect", "danger") : ""}
         </div></details>`
           : ""
@@ -293,10 +377,151 @@ export function createOutlook({
     modal(
       "Connect Outlook",
       `<div class="mailUI mailStack">
-      <p>A Microsoft desktop app ID is needed on this device. You can paste a course email without signing in.</p>
+      <p>A Microsoft desktop app ID is needed on this device for direct Inbox access. OneDrive folder sync and pasted messages work without one.</p>
       <details><summary>Set up an app ID</summary><p>Register a public desktop app with an <b>http://localhost</b> redirect and delegated <b>Mail.Read</b>. Save the public ID as <code>NORTIVATION_OUTLOOK_CLIENT_ID</code> in ${state().launch === "desktop" ? "~/.nortivation/.env" : "the project .env"} and restart. School approval may be required. Never enter a password or client secret here.</p></details>
-      <div class="row wrap">${btn("paste", "Paste a course email", "primary")}${btn("card", "Back", "text")}</div></div>`,
+      <div class="row wrap">${!data.folder?.enabled ? btn("folder-pick", "Choose OneDrive folder", "outline", data.folder?.version || "") : ""}${btn("paste", "Paste a course email", "primary")}${btn("card", "Back", "text")}</div></div>`,
     );
+  }
+  function folderGuide() {
+    modal(
+      "Save Outlook mail to OneDrive",
+      `<div class="mailUI mailStack mailGuide">
+      <p>Set this up once with your school account if permitted. The flow saves complete emails, including attachments. Use only a private school folder and approved course messages.</p>
+      <ol>
+        <li>Create <b>Nortivation-Inbox</b> in your school OneDrive. Sync it to this computer and choose <b>Always keep on this device</b>.</li>
+        <li>In ${link("https://make.powerautomate.com/", "Power Automate")}, create an <b>Automated cloud flow</b>. Pick <b>Office 365 Outlook → When a new email arrives (V3)</b>. Select the folder that receives new mail. Under <b>From</b>, enter exact instructor addresses separated by semicolons.</li>
+        <li>To skip attachments, add a <b>Condition</b> and continue only when <b>Has Attachments</b> is false. Add <b>Office 365 Outlook → Export email (V2)</b>. Set <b>Message Id</b> to the trigger’s <b>Message Id</b>.</li>
+        <li>Add <b>OneDrive for Business → Create file</b>. Choose the new folder. Use the expression <code>concat(guid(), '.eml')</code> for <b>File Name</b>. For <b>File Content</b> select the binary <b>Body</b> from <b>Export email (V2)</b>.</li>
+        <li>Save and test with a non-sensitive message. Check that an .eml file arrives locally, then select that folder in Nortivation.</li>
+      </ol>
+      <p class="mailFacts">If school policy blocks the flow, you can import permitted .eml downloads manually or paste just the course notice.</p>
+      <div class="row wrap">${!data.folder?.enabled ? btn("folder-pick", "Choose OneDrive folder", "primary", data.folder?.version || "") : ""}${btn("card", "Back to settings", "text")}</div>
+      </div>`,
+    );
+  }
+  function sectionList() {
+    const sections = [
+      ...new Set(
+        state()
+          .term?.meetings.map((m) => m.section)
+          .filter(Boolean) || [],
+      ),
+    ];
+    return (
+      courseList() +
+      `<datalist id="mailSections">${options(sections)}</datalist>`
+    );
+  }
+  function folderEditor(version, rules, selected) {
+    const active = data.folder.enabled;
+    const name = selected?.name ?? data.folder.name;
+    modal(
+      active ? "Manage folder" : "Start OneDrive sync",
+      `<form id="mailFolder" class="mailUI" data-version="${esc(version)}" data-selection="${esc(selected?.selection || "")}" autocomplete="off">
+       <div class="mailFolder">
+         <div class="row between wrap"><div class="row mailFolderTitle">${icon("folder")}<b id="mailFolderName">${esc(name)}</b></div>
+         ${btn("folder-change", "Change folder", "text", version)}</div>
+         <p>Use a private folder for course mail. Nortivation reads .eml files directly inside it, now and after restart. It never moves or deletes your files.</p>
+       </div>
+       <p>Every match goes to Review. Check the original before adding it to your week. The app saves folder settings, extracted details and short evidence locally.</p>
+       <div><b>Optional sources</b><p>Leave this empty to check every .eml file for course notices. Adding a source limits imports to matching addresses and subjects.</p></div>
+       ${sectionList()}
+       <div id="mailCourseSources">${rules
+         .filter((r) => r.type === "course")
+         .map(sourceFields)
+         .join("")}</div>
+       <div id="mailOpSources">${rules
+         .filter((r) => r.type === "opportunity")
+         .map(sourceFields)
+         .join("")}</div>
+       <div class="row wrap">${btn("new-source", "Add course source", "outline", "course", "plus")}${btn("new-source", "Add opportunity source", "outline", "opportunity", "plus")}</div>
+       ${active ? "<small>Changing the folder or sources replaces previous OneDrive suggestions and evidence. Chosen tasks and timer history stay. Saving starts folder checks.</small>" : ""}
+       <div class="row wrap"><button class="primary">${active ? "Save and sync" : "Start folder sync"}</button>${btn("card", "Cancel", "text")}</div>
+       ${active ? `<div>${btn("folder-disconnect", "Disconnect folder", "danger", version)}</div>` : ""}
+      </form>`,
+    );
+  }
+  async function pickFolder(version, form) {
+    if (!form)
+      modal(
+        "Choose OneDrive folder",
+        `<div id="mailPicking" class="mailUI mailStack"><p role="status">Select a synced folder in Nortivation’s desktop window. If the picker is behind your browser, switch to Nortivation.</p>
+        ${btn("card", "Back to settings", "text")}</div>`,
+      );
+    const target = form || dialog.querySelector("#mailPicking");
+    const submit = form?.querySelector(".primary");
+    if (submit) submit.disabled = true;
+    try {
+      const result = await call("folder/pick", { version });
+      if (!target.isConnected || !dialog.open) return;
+      if (!result) return form ? undefined : returnToCard();
+      if (!form) return folderEditor(version, [], result);
+      form.dataset.selection = result.selection;
+      form.querySelector("#mailFolderName").textContent = result.name;
+    } catch (err) {
+      if (!target.isConnected || !dialog.open) return;
+      if (!form) returnToCard();
+      throw err;
+    } finally {
+      if (submit) submit.disabled = false;
+    }
+  }
+  async function folderAction(action, version, el) {
+    if (action === "guide") return folderGuide();
+    if (action === "pick") return pickFolder(version);
+    if (action === "change") return pickFolder(version, el.form);
+    if (action === "manage") {
+      const { rules } = await call("folder/settings", { version });
+      if (
+        dialog.open &&
+        data.folder?.version === version &&
+        dialog.querySelector("#outlookCard")
+      )
+        folderEditor(version, rules);
+      return;
+    }
+    const remove = action === "disconnect";
+    if (
+      remove &&
+      !confirm(
+        "Stop importing and clear OneDrive suggestions and evidence? Your files, chosen tasks and timer history stay. Turn off the Power Automate flow separately.",
+      )
+    )
+      return;
+    if (remove) el.form.dataset.saving = "1";
+    try {
+      await call("folder/control", { version, action, confirm: remove });
+      await refresh();
+    } finally {
+      if (remove && el.isConnected) delete el.form.dataset.saving;
+    }
+    if (remove && dialog.open && el.isConnected) returnToCard();
+    toast(
+      {
+        sync: "Folder check requested.",
+        pause: "Folder checks paused.",
+        resume: "Folder checks resumed.",
+        disconnect: "OneDrive folder disconnected.",
+      }[action],
+    );
+  }
+  async function saveFolder(form) {
+    const rules = sourceRules(form);
+    const { version, selection } = form.dataset;
+    form.dataset.saving = "1";
+    try {
+      await call("folder/configure", {
+        version,
+        selection,
+        rules,
+        confirm: true,
+      });
+      await refresh();
+    } finally {
+      delete form.dataset.saving;
+    }
+    if (form.isConnected && dialog.open) returnToCard();
+    toast("Folder sync started. Look for suggestions in Review.");
   }
   function sourceFields(rule = {}) {
     const opp = rule.type === "opportunity";
@@ -320,19 +545,12 @@ export function createOutlook({
     if (token !== request || binding !== data.binding) return;
     const courses = prefs.rules.filter((r) => r.type === "course");
     const op = prefs.rules.filter((r) => r.type === "opportunity");
-    const sections = [
-      ...new Set(
-        state()
-          .term?.meetings.map((m) => m.section)
-          .filter(Boolean) || [],
-      ),
-    ];
     modal(
       "Manage sources",
       `<form id="mailSources" class="mailUI" data-binding="${binding}" autocomplete="off">
       <p><b>${esc(data.account)}</b> · Inbox only. Match the full sender address. Verify it with your instructor before saving.</p>
       <label>Look back<select name="days">${[1, 7, 30].map((n) => `<option value="${n}" ${prefs.days === n ? "selected" : ""}>Past ${n} day${n === 1 ? "" : "s"}</option>`).join("")}</select></label>
-      ${courseList()}<datalist id="mailSections">${options(sections)}</datalist>
+      ${sectionList()}
       <div id="mailCourseSources">${(prefs.rules.length ? courses : [{}]).map(sourceFields).join("")}</div>
       <div>${btn("new-source", "Add course source", "outline", "course", "plus")}</div>
       <label class="mailCheck"><input type="checkbox" name="opportunities" ${prefs.opportunities ? "checked" : ""}>Include Opportunities</label>
@@ -370,7 +588,7 @@ export function createOutlook({
     box.insertAdjacentHTML("beforeend", sourceFields({ type }));
     box.lastElementChild.querySelector("[name=sender]").focus();
   }
-  async function saveSources(form) {
+  function sourceRules(form) {
     const rules = [];
     for (const row of form.querySelectorAll(".mailRule")) {
       const rule = Object.fromEntries(
@@ -387,6 +605,10 @@ export function createOutlook({
         throw Error("Use an exact section like TUT0101 or leave it blank.");
       rules.push(rule);
     }
+    return rules;
+  }
+  async function saveSources(form) {
+    const rules = sourceRules(form);
     const prefs = {
       binding: form.dataset.binding,
       rules,
@@ -416,7 +638,7 @@ export function createOutlook({
       "Disconnect Outlook",
       `<div id="mailDisconnect" class="mailUI mailStack">
       <p>Stop access to <b>${esc(data.account)}</b> on this computer. The local sign-in, source rules, Inbox links, evidence and unadopted Outlook suggestions will be removed.</p>
-      <p>Chosen tasks, timer history and manually pasted items stay. No mailbox content changes.</p>
+      <p>Chosen tasks, timer history, OneDrive files and folder sync, and manually pasted items stay. No mailbox content changes.</p>
       <div class="mailFacts"><b>To revoke the Microsoft grant too</b><p>For a school or work account, open My Apps at Microsoft, manage this app and revoke permissions. Contact your administrator for an organization-managed grant. For a personal account, remove access under Apps and services.</p></div>
       <div class="row wrap">${btn("remove-account", "Disconnect", "danger", data.binding)}${btn("card", "Cancel", "text")}</div>
       </div>`,
@@ -691,6 +913,8 @@ export function createOutlook({
     }
   }
   async function act(action, id, el) {
+    if (action.startsWith("folder-"))
+      return folderAction(action.slice(7), id, el);
     if (action === "ai") return aiSettings();
     if (action === "ai-on" || action === "ai-off") {
       await call("summary-settings", {
@@ -745,11 +969,14 @@ export function createOutlook({
     if (action === "clear") {
       if (
         !confirm(
-          "Clear saved mail suggestions, original links and evidence? Adopted tasks and timer history stay. Outlook sync will pause.",
+          "Clear saved mail suggestions, original links and evidence? Adopted tasks, timer history and files stay. Inbox and folder checks will pause.",
         )
       )
         return;
-      await call("clear", { binding: id });
+      await call("clear", {
+        binding: id,
+        folderVersion: data.folder?.version || "",
+      });
       await refresh();
       returnToCard();
       return toast("Mail details cleared.");
@@ -771,6 +998,7 @@ export function createOutlook({
     }
   }
   async function submit(form, fields) {
+    if (form.id === "mailFolder") return saveFolder(form);
     if (form.id === "mailSources") return saveSources(form);
     if (form.id === "mailPaste") {
       if (!fields.sent) fields.sent = null;
@@ -798,7 +1026,9 @@ export function createOutlook({
     clearTimeout(monitor);
     dialog.querySelector(".mailBrief")?.remove();
     if (
-      dialog.querySelector(".mailStack, #mailPaste, #mailSources, #outlookCard")
+      dialog.querySelector(
+        ".mailStack, #mailPaste, #mailSources, #mailFolder, #outlookCard",
+      )
     ) {
       dialog.querySelector(".dialogBody")?.replaceChildren();
     }

@@ -132,6 +132,16 @@ def freeze():
         "--exclude-module",
         "pytest",
     ]
+    if sys.platform == "linux":
+        # Standalone CPython can load its private Tcl/Tk from the interpreter's
+        # runpath even when PyInstaller's dependency scan of _tkinter cannot.
+        import tkinter
+
+        tcl, tk = tkinter.TclVersion, tkinter.TkVersion
+        for name in (f"libtcl{tcl}.so", f"libtk{tk}.so", f"libtcl{tcl:g}tk{tk}.so"):
+            library = Path(sys.base_prefix) / "lib" / name
+            if library.is_file():
+                args += ["--add-binary", f"{library}:."]
     if sys.platform == "darwin":
         args += [
             "--target-architecture",
