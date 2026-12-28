@@ -137,7 +137,7 @@ def controller(worker, probe):
     import tkinter as tk
     from tkinter import ttk
 
-    from nortivation import releases
+    from nortivation import mail_picker, releases
 
     root = tk.Tk()
     root.title("Nortivation")
@@ -222,6 +222,8 @@ def controller(worker, probe):
         ):
             root.destroy()
         else:
+            if not probe:
+                mail_picker.poll(root)
             root.after(200, poll)
 
     if probe:

@@ -1,5 +1,7 @@
 """Local, explicitly reviewed course mail. No mailbox content in /api/state."""
 
+import secrets
+import threading
 import time
 from datetime import date, datetime
 from typing import Literal
@@ -10,7 +12,7 @@ from pydantic import Field, ValidationError, model_validator
 
 from . import connections as conn
 from . import mail_auth as auth
-from . import mail_digest, mail_summary, mail_sync, updates
+from . import mail_digest, mail_folder, mail_picker, mail_summary, mail_sync, updates
 from . import mail_extract as extract
 from . import mail_graph as graph
 from . import mail_store as mail
@@ -86,6 +88,127 @@ class Settings(Account):
 
 class Pause(Account):
     paused: bool
+
+
+class FolderTarget(Model):
+    version: str = Field(max_length=24)
+
+
+class FolderSettings(FolderTarget):
+    selection: str = Field(default="", max_length=24)
+    confirm: Literal[True]
+    rules: list[Source] = Field(default_factory=list, max_length=40)
+
+
+class FolderAction(FolderTarget):
+    action: Literal["pause", "resume", "sync", "disconnect"]
+    confirm: bool = False
+
+
+class Clear(Workspace):
+    folderVersion: str = Field(default="", max_length=24)
+
+
+def check_folder(box, version, *, required=True):
+    if version != mail_folder.revision(box) or (required and not box.get("folder")):
+        raise HTTPException(409, "Folder settings changed. Reopen Settings.")
+
+
+_picker_lock = threading.Lock()
+_selection = None
+
+
+@router.post("/folder/pick")
+def pick_folder(data: FolderTarget):
+    global _selection
+    with db() as s:
+        check_folder(mail.workspace(s), data.version, required=False)
+    try:
+        chosen = mail_picker.choose()
+        if not chosen:
+            return None
+        selected = mail_folder.location(chosen)
+    except mail_picker.Unavailable:
+        raise HTTPException(
+            409, "Finish the open folder dialog or restart the installed desktop app."
+        ) from None
+    except (OSError, RuntimeError, ValueError, mail_folder.Issue):
+        raise HTTPException(
+            409, "Choose an available local folder in your synced OneDrive."
+        ) from None
+    with db() as s:
+        check_folder(mail.workspace(s), data.version, required=False)
+    token = secrets.token_hex(12)
+    with _picker_lock:
+        _selection = (token, data.version, time.monotonic() + 600, selected)
+    return {"selection": token, "name": mail_folder.label(selected)}
+
+
+def take_selection(data):
+    global _selection
+    with _picker_lock:
+        if _selection:
+            token, version, until, selected = _selection
+            if (
+                token == data.selection
+                and version == data.version
+                and time.monotonic() < until
+            ):
+                _selection = None
+                return selected
+    raise HTTPException(409, "Choose the folder again to confirm this selection.")
+
+
+@router.post("/folder/settings")
+def folder_settings(data: FolderTarget):
+    with db() as s:
+        box = mail.workspace(s)
+        check_folder(box, data.version)
+        return {"rules": box["folder"]["rules"]}
+
+
+@router.post("/folder/configure")
+def configure_folder(data: FolderSettings):
+    rules = [r.model_dump() for r in data.rules]
+    if len({mail.key(row) for row in rules}) != len(rules):
+        raise HTTPException(422, "Remove duplicate source rules.")
+    if data.selection:
+        selected = take_selection(data)
+    else:
+        with db() as s:
+            box = mail.workspace(s)
+            check_folder(box, data.version)
+            selected = {k: box["folder"][k] for k in ("path", "identity")}
+    try:
+        mail_folder.verify(selected)
+    except (OSError, mail_folder.Issue):
+        raise HTTPException(409, "Choose the synced folder again.") from None
+    with db() as s:
+        box = mail.workspace(s)
+        check_folder(box, data.version, required=False)
+        mail_folder.configure(box, selected, rules)
+    mail_folder.wake.set()
+    return True
+
+
+@router.post("/folder/control")
+def control_folder(data: FolderAction):
+    with db() as s:
+        box = mail.workspace(s)
+        check_folder(box, data.version)
+        if data.action == "disconnect":
+            if not data.confirm:
+                raise HTTPException(403, "Confirm removal of the folder connection.")
+            mail_folder.forget(box)
+        elif data.action == "sync":
+            if box["folder"]["paused"]:
+                raise HTTPException(409, "Resume folder checks first.")
+            if mail_folder.lock.locked():
+                return {"status": "busy"}
+        else:
+            mail_folder.pause(box, data.action == "pause")
+    mail_folder.wake.set()
+    return {"status": "requested"}
 
 
 def bound(s, data):
@@ -280,6 +403,7 @@ def overview():
     rows = mail.listed(s)
     return dict(
         items=rows,
+        folder=mail_folder.view(box),
         review=sum(r["state"] in ("review", "conflict") for r in rows),
         daily=mail_digest.visible(box, rows),
         aiEnabled=ai_enabled,
@@ -565,10 +689,15 @@ def action(data: Action):
 
 
 @router.post("/clear")
-def clear(data: Workspace):
+def clear(data: Clear):
     with auth.gate, db() as s:
-        bound(s, data)
+        box = bound(s, data)
+        if box.get("folder") or data.folderVersion:
+            check_folder(box, data.folderVersion, required=False)
+        if box.get("folder"):
+            mail_folder.pause(box, True, clear=True)
         mail.clear_sources(s, include_paste=True)
         if s.outlook.get("connection"):
             s.outlook["paused"] = True
+    mail_folder.wake.set()
     return True
