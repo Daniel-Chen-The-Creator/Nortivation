@@ -237,6 +237,36 @@ def controller(worker, probe):
         raise RuntimeError("The local server stopped unexpectedly.")
 
 
+def check_mail_runtime(probe):
+    """Only in a marked disposable installation. No sign-in or Keychain access."""
+    import ssl
+
+    import certifi
+    import msal
+
+    if not ssl.create_default_context(cafile=certifi.where()).get_ca_certs():
+        raise RuntimeError("Missing certificate authorities")
+    if not callable(msal.PublicClientApplication.acquire_token_interactive):
+        raise RuntimeError("MSAL desktop sign-in is missing")
+    if sys.platform == "darwin":
+        from keyring.backends.macOS import Keyring
+
+        if not callable(Keyring.set_password):
+            raise RuntimeError("Missing Mac secure storage")
+    elif sys.platform == "win32":
+        from nortivation.mail_vault import dpapi
+
+        file = probe / "synthetic.dpapi"
+        cache = dpapi(file)
+        cache.save("synthetic test payload")
+        if (
+            cache.load() != "synthetic test payload"
+            or b"synthetic" in file.read_bytes()
+        ):
+            raise RuntimeError("Secure storage check failed")
+        file.unlink()
+
+
 def main():
     if os.name == "posix":
         os.umask(0o077)
@@ -272,6 +302,8 @@ def main():
                 raise RuntimeError(
                     f"Another program is using port {PORT}. Close it and reopen Nortivation."
                 ) from None
+            if probe:
+                check_mail_runtime(probe)
             serve(sock, probe)
         if releases.shutdown.is_set():
             from nortivation.store import HOME

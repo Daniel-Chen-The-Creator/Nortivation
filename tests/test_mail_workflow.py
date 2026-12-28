@@ -6,6 +6,7 @@ import tempfile
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -248,7 +249,7 @@ class Review(MailCase):
         self.assertNotIn(a, str(self.call("overview")))
 
     def test_idempotent_schema_upgrade(self):
-        with sqlite3.connect(self.home / "planner.sqlite3") as con:
+        with closing(sqlite3.connect(self.home / "planner.sqlite3")) as con:
             serialized = con.execute("SELECT data FROM planner").fetchone()[0]
             self.assertFalse(
                 con.execute(
