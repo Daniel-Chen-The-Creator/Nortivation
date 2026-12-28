@@ -28,6 +28,15 @@ def offering(s):
     return key(s.get("term"), s["zone"])
 
 
+def active_rules(box):
+    settings = box.get("rules", {})
+    return [
+        r
+        for r in settings.get("rules", [])
+        if r["type"] == "course" or settings.get("opportunities")
+    ]
+
+
 def normal(text):
     text = extract.SECTION.sub("", text)
     return " ".join(re.findall(r"[a-z]+|\d+", text.casefold()))
@@ -148,6 +157,7 @@ def clear_sources(s, *, include_paste=False, forget_ignored=False):
         "attempts",
         "synced",
         "started",
+        "syncIssue",
     ):
         box.pop(name, None)
     box["generation"] += 1

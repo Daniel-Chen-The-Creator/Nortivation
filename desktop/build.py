@@ -121,6 +121,10 @@ def freeze():
         "icalendar",
         "--copy-metadata",
         "uvicorn",
+        "--copy-metadata",
+        "msal",
+        "--hidden-import",
+        "msal.oauth2cli.authcode",
         "--exclude-module",
         "reportlab",
         "--exclude-module",
@@ -132,8 +136,16 @@ def freeze():
             "arm64" if ARM else "x86_64",
             "--copy-metadata",
             "keyring",
+            "--hidden-import",
+            "keyring.backends.macOS",
         ]
     if sys.platform == "win32":
+        args += [
+            "--hidden-import",
+            "msal_extensions.windows",
+            "--copy-metadata",
+            "msal-extensions",
+        ]
         version = tuple(int(x) for x in VERSION.split(".")) + (0,)
         info = BUILD / "version.txt"
         info.write_text(

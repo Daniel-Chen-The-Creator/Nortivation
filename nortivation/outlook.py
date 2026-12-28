@@ -6,9 +6,10 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from . import connections as conn
+from . import mail_auth as auth
 from . import mail_extract as extract
 from . import mail_store as mail
 from . import updates
@@ -35,6 +36,154 @@ router = APIRouter(prefix="/api/outlook", dependencies=[Depends(local)])
 
 def stamp():
     return int(time.time())
+
+
+class Connect(Model):
+    consent: Literal[True]
+
+
+class Account(Model):
+    binding: str = Field(pattern=r"^[0-9a-f]{24}$")
+
+
+class Source(Model):
+    sender: str = Field(min_length=3, max_length=254)
+    course: str = Field(min_length=1, max_length=60)
+    section: str = Field(default="", max_length=50)
+    type: Literal["course", "opportunity"] = "course"
+
+    @model_validator(mode="after")
+    def exact_sender(self):
+        if not conn.single_address(self.sender) or not self.course.isprintable():
+            raise ValueError("Use the full address and a short course or source name.")
+        if self.section and not extract.SECTION.fullmatch(self.section):
+            raise ValueError("Use an exact section.")
+        self.sender = self.sender.lower()
+        self.section = self.section.replace(" ", "").replace("-", "").upper()
+        if self.type == "opportunity" and self.section:
+            raise ValueError("Opportunities have no class section.")
+        return self
+
+
+class Settings(Account):
+    days: Literal[1, 7, 30] = 7
+    rules: list[Source] = Field(max_length=40)
+    opportunities: bool = False
+    keywords: list[str] = Field(default_factory=list, max_length=20)
+    rebuild: bool = False
+
+
+class Pause(Account):
+    paused: bool
+
+
+def binding(box):
+    profile = box.get("connection")
+    if profile:
+        return mail.key(profile["slot"], box["generation"])
+    return ""
+
+
+def bound(s, data):
+    box = mail.workspace(s)
+    if auth.pending or binding(box) != data.binding:
+        raise HTTPException(409, "Outlook changed. Reopen Settings to continue.")
+    return box
+
+
+@router.post("/connect")
+def connect(data: Connect):
+    try:
+        auth.begin()
+    except auth.Issue as exc:
+        if exc.code == "busy":
+            raise HTTPException(409, "A sign-in is already open.") from None
+        raise HTTPException(409, "Set up a Microsoft desktop app ID first.") from None
+    return True
+
+
+@router.post("/cancel")
+def cancel():
+    auth.cancel()
+    return True
+
+
+@router.post("/disconnect")
+def disconnect(data: Account):
+    with auth.gate:
+        with db() as s:
+            bound(s, data)
+        auth.disconnect()
+    return True
+
+
+@router.post("/sources")
+def sources(data: Account):
+    with db() as s:
+        box = bound(s, data)
+        return box.get(
+            "rules", dict(days=7, rules=[], opportunities=False, keywords=[])
+        )
+
+
+@router.post("/configure")
+def configure(data: Settings):
+    if any(
+        not word.isprintable() or not 1 <= len(word) <= 60 for word in data.keywords
+    ):
+        raise HTTPException(422, "Use up to 20 short, non-empty keywords.")
+    settings = data.model_dump(exclude={"binding", "rebuild"})
+    if len({mail.key(row) for row in settings["rules"]}) != len(settings["rules"]):
+        raise HTTPException(422, "Remove duplicate source rules.")
+    with db() as s:
+        box = bound(s, data)
+        if auth.problem(box):
+            raise HTTPException(409, "Reconnect Outlook before changing sources.")
+        if (
+            data.rebuild
+            or settings != box.get("rules")
+            or box.get("offering") != mail.offering(s)
+        ):
+            mail.clear_sources(s)
+            box["rules"] = settings
+            box["offering"] = mail.offering(s)
+    return True
+
+
+@router.post("/pause")
+def pause(data: Pause):
+    with db() as s:
+        box = bound(s, data)
+        if data.paused != box.get("paused", False):
+            box.update(paused=data.paused, generation=box["generation"] + 1)
+    return True
+
+
+def connection_view(s, box):
+    config = auth.registration()
+    profile = box.get("connection", {})
+    rules = box.get("rules", {})
+    return dict(
+        configured=bool(config),
+        personal=bool(config and config.personal),
+        connected=bool(profile),
+        account=profile.get("account", ""),
+        binding=binding(box),
+        durable=profile.get("durable", False),
+        signingIn=auth.pending is not None,
+        authorization=auth.problem(box),
+        loginIssue=box.get("loginIssue", ""),
+        cleanupIssue=box.get("cleanupIssue", False),
+        paused=box.get("paused", False),
+        days=rules.get("days", 7),
+        sourceCount=len(mail.active_rules(box)),
+        opportunities=rules.get("opportunities", False),
+        sourcesChanged=bool(rules and box.get("offering") != mail.offering(s)),
+        partial=bool(box.get("progress")),
+        syncIssue=box.get("syncIssue", ""),
+        synced=box.get("synced", 0),
+        retry=box.get("retry", 0),
+    )
 
 
 class Paste(Model):
@@ -94,8 +243,7 @@ def overview():
             items=rows,
             review=sum(r["state"] in ("review", "conflict") for r in rows),
             daily=box.get("daily"),
-            connected=False,
-            configured=False,
+            **connection_view(s, box),
         )
 
 
