@@ -10,7 +10,9 @@ import sys
 import tempfile
 import time
 from contextlib import contextmanager
+from email.message import EmailMessage
 from pathlib import Path
+from unittest.mock import patch
 
 from reportlab.pdfgen import canvas
 
@@ -212,6 +214,75 @@ def check(path, home):
     )
 
 
+def check_folder(path, root):
+    """Start at the point where the user confirmed a native folder selection."""
+    home = root / "Folder Profile"
+    inbox = root / "OneDrive · school" / "Nortivation-Inbox"
+    inbox.mkdir(parents=True)
+    home.mkdir()
+    (home / "isolated-test").touch()
+    with patch.dict(
+        os.environ, {"NORTIVATION_HOME": str(home), "PYTHON_DOTENV_DISABLED": "1"}
+    ):
+        from nortivation import mail_folder, mail_store, store
+
+        with patch.object(store, "HOME", home), store.db() as state:
+            mail_folder.configure(
+                mail_store.workspace(state), mail_folder.location(inbox), []
+            )
+
+    def deliver(name, number):
+        message = EmailMessage()
+        message["From"] = "Course staff <ta@example.org>"
+        message["Subject"] = f"[ABC123] Assignment {number}"
+        message["Date"] = "Mon, 11 Jan 2027 09:00:00 -0500"
+        message.set_content(
+            f"Assignment {number} is due tomorrow at 5 pm Toronto time."
+        )
+        file = inbox / name
+        file.write_bytes(message.as_bytes())
+        old = time.time() - 60
+        os.utime(file, (old, old))
+        return file.read_bytes()
+
+    def checked(total):
+        deadline = time.monotonic() + 30
+        while True:
+            result = request("/api/outlook/overview", {})
+            folder = result["folder"]
+            if folder["counts"].get("matched") == total:
+                assert result["review"] == len(result["items"]) == total
+                assert all(r["provider"] == "OneDrive" for r in result["items"])
+                assert not result["connected"] and not request("/api/state")["tasks"]
+                return folder
+            if time.monotonic() > deadline:
+                raise AssertionError(("Bundled import did not finish", folder))
+            time.sleep(0.2)
+
+    control = "/api/outlook/folder/control"
+    first = deliver("a.eml", 1)
+    with running(path, home):
+        folder = checked(1)
+        request(control, dict(version=folder["version"], action="pause"))
+    deliver("b.eml", 2)
+    deliver("copy.EML", 1)
+    with running(path, home):
+        paused = request("/api/outlook/overview", {})["folder"]
+        assert paused["paused"] and paused["counts"] == {"matched": 1}
+        request(control, dict(version=paused["version"], action="resume"))
+        folder = checked(2)
+        assert folder["counts"] == {"matched": 2, "duplicate": 1}
+        request(
+            control, dict(version=folder["version"], action="disconnect", confirm=True)
+        )
+        result = request("/api/outlook/overview", {})
+        assert not result["items"] and not result["folder"]["enabled"]
+    assert (inbox / "a.eml").read_bytes() == first and len(list(inbox.iterdir())) == 3
+    print(
+        "Verified bundled OneDrive import, review, pause, restart, deduplication and disconnect."
+    )
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -223,6 +294,7 @@ if __name__ == "__main__":
             from nortivation import releases
 
             assert VERSION == releases.VERSION
+            check_folder(exe, root)
             releases.backup(home)
             assert list((home / "backups").glob("*.sqlite3"))
             if sys.platform in ("darwin", "win32"):

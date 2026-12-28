@@ -242,10 +242,13 @@ def controller(worker, probe):
 def check_mail_runtime(probe):
     """Only in a marked disposable installation. No sign-in or Keychain access."""
     import ssl
+    from tkinter import filedialog
 
     import certifi
     import msal
 
+    if not callable(filedialog.askdirectory):
+        raise RuntimeError("The native folder dialog is missing")
     if not ssl.create_default_context(cafile=certifi.where()).get_ca_certs():
         raise RuntimeError("Missing certificate authorities")
     if not callable(msal.PublicClientApplication.acquire_token_interactive):
