@@ -334,3 +334,133 @@ class Matching(MailCase):
         self.assertEqual(details["proposed"], "BA 1200")
         self.assertEqual(details["state"], "conflict")
         self.assertFalse(details["links"])
+
+
+class Provenance(MailCase):
+    def test_changing_canvas_account_never_reattaches_prior_study(self):
+        self.canvas(assignment(due="2027-01-15T17:00"))
+        _, uid = self.record()
+        original = self.call("action", id=uid, action="add", week="2027-01-11")["task"]
+        self.client.post("/api/disconnect/canvas").raise_for_status()
+        detached = next(iter(self.state()["tasks"]))
+        self.assertNotEqual(detached, original)
+        with store.db() as s:
+            s["auth"]["canvas"] = dict(user="8", host=conn.QUERCUS)
+            app.apply_course_sync(
+                s, Rows([assignment(due="2027-01-15T17:00")]), conn.source_id(s)
+            )
+        saved = self.state()
+        self.assertIn(detached, saved["tasks"])
+        self.assertFalse(saved["taskWeeks"][original])
+        self.assertEqual(saved["taskWeeks"][detached], ["2027-01-11"])
+        self.assertFalse(self.call("detail", id=uid)["canvasId"])
+
+    def test_late_same_deadline_keeps_confirmation_and_local_pick(self):
+        _, uid = self.paste()
+        self.call("action", id=uid, action="confirm")
+        self.call("action", id=uid, action="add", week="2027-01-11")
+        self.canvas(assignment(due="2027-01-15T17:00"))
+        detail = self.call("detail", id=uid)
+        self.assertEqual(detail["state"], "adopted")
+        self.assertEqual(detail["canvasId"], "canvas-8-11")
+        self.assertEqual(len(self.state()["tasks"]), 1)
+        self.canvas(assignment(due="2027-01-18T16:00"))
+        self.assertEqual(self.call("detail", id=uid)["state"], "conflict")
+
+    def test_user_edits_survive_late_canvas_and_school_reminders_keep_original_fields(
+        self,
+    ):
+        _, uid = self.record()
+        tid = self.call("action", id=uid, action="add", week="2027-01-11")["task"]
+        self.client.post(
+            "/api/tasks/" + tid,
+            json=dict(
+                course="ABC123",
+                title="My private preparation",
+                estimatedHours=3,
+                due="2027-01-15T17:00",
+                priority="High",
+            ),
+        ).raise_for_status()
+        with store.db() as s:
+            s["auth"]["gmail"] = {"email": "student@example.org"}
+        self.canvas(assignment())
+        detail = self.call("detail", id=uid)
+        self.assertEqual(detail["canvasId"], "canvas-8-11")
+        self.assertEqual(detail["state"], "conflict")
+        self.call("action", id=uid, action="confirm", choice="local")
+        now = epoch("2027-01-14T09:00")
+        with store.db() as s:
+            store.reminders(s, now)
+            store.reminders(s, now)
+            self.assertEqual(len(s["alerts"]), 1)
+            self.assertEqual(len(s["pending"]), 1)
+            self.assertEqual(s["pending"][0]["title"], "Problem Set 2")
+            self.assertEqual(s["pending"][0]["due"], epoch("2027-01-15T16:00"))
+            self.assertNotIn("private preparation", str(s["pending"]))
+            store.reconcile(
+                s,
+                Rows([assignment(due="2027-01-15T18:00")]),
+                conn.source_id(s),
+                now + 60,
+            )
+            changes = [a for a in s["pending"] if a["kind"] == "Deadline changed"]
+            self.assertEqual(len(changes), 1)
+            self.assertEqual(changes[0]["due"], epoch("2027-01-15T18:00"))
+            self.assertNotIn("private preparation", str(s["pending"]))
+        self.assertEqual(self.call("detail", id=uid)["state"], "conflict")
+        saved = self.state()["tasks"]["canvas-8-11"]
+        self.assertEqual(saved["title"], "My private preparation")
+        self.assertEqual(saved["priority"], "High")
+        self.assertEqual(saved["estimatedHours"], 3)
+        self.assertEqual(saved["due"], epoch("2027-01-15T17:00"))
+
+    def test_undo_reverts_reviewed_fields_without_overwriting_subsequent_task_edits(
+        self,
+    ):
+        _, uid = self.record()
+        task = self.call("action", id=uid, action="add", week="2027-01-11")["task"]
+        self.call(
+            "action", id=uid, action="confirm", title="Updated", due="2027-01-16T14:00"
+        )
+        self.assertEqual(self.state()["tasks"][task]["title"], "Updated")
+        self.call("action", id=uid, action="undo")
+        self.assertEqual(self.state()["tasks"][task]["title"], "Problem Set 2")
+        self.assertEqual(self.state()["tasks"][task]["due"], epoch("2027-01-15T17:00"))
+        self.call("action", id=uid, action="confirm", title="Edited twice")
+        self.client.post(
+            "/api/tasks/" + task, json={"title": "My own edit"}
+        ).raise_for_status()
+        self.call("action", id=uid, action="undo")
+        self.assertEqual(self.state()["tasks"][task]["title"], "My own edit")
+
+    def test_undo_local_override_after_canvas_adoption_restores_school_deadline(self):
+        self.canvas(assignment())
+        _, uid = self.record()
+        self.call("action", id=uid, action="confirm", choice="local")
+        tid = self.call("action", id=uid, action="add", week="2027-01-11")["task"]
+        self.assertEqual(self.state()["tasks"][tid]["due"], epoch("2027-01-15T17:00"))
+        self.call("action", id=uid, action="undo")
+        self.assertEqual(self.state()["tasks"][tid]["due"], epoch("2027-01-15T16:00"))
+        self.assertEqual(self.state()["taskWeeks"][tid], ["2027-01-11"])
+        self.assertEqual(self.call("detail", id=uid)["state"], "conflict")
+
+    def test_previously_chosen_canvas_accepts_explicit_deadline_and_rejects_stale_form(
+        self,
+    ):
+        self.canvas(assignment())
+        self.client.post(
+            "/api/week-choice",
+            json=dict(task="canvas-8-11", week="2027-01-11", selected=True),
+        ).raise_for_status()
+        _, uid = self.record()
+        version = self.call("detail", id=uid)["version"]
+        self.call("action", id=uid, action="confirm", choice="local", version=version)
+        self.assertEqual(
+            self.state()["tasks"]["canvas-8-11"]["due"], epoch("2027-01-15T17:00")
+        )
+        self.call("action", 409, id=uid, action="undo", version=version)
+        self.call("action", id=uid, action="undo")
+        self.assertEqual(
+            self.state()["tasks"]["canvas-8-11"]["due"], epoch("2027-01-15T16:00")
+        )

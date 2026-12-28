@@ -141,6 +141,18 @@ def notify(s, t, kind, now):
         s["pending"].append(a)
 
 
+def school_notice(task):
+    """Existing school alerts use Canvas facts, even with a private local override."""
+    if task.get("source") == "Canvas" and task.get("mailPicked"):
+        return dict(
+            task,
+            due=task.get("canvasDue", task["due"]),
+            title=task.get("canvasTitle", task["title"]),
+            privateStudy=False,
+        )
+    return task
+
+
 def reconcile(s, rows, source, now):
     # Only replace after a full, successful traversal of all pages.
     first = s["baseline"] != source
@@ -173,7 +185,11 @@ def reconcile(s, rows, source, now):
                     t["canvasDue"], t["due"] = t["due"], prior["due"]
                     t["privateStudy"] = True
                 if prior.get("localTitle"):
-                    t.update(title=prior["localTitle"], privateStudy=True)
+                    t.update(
+                        canvasTitle=t["title"],
+                        title=prior["localTitle"],
+                        privateStudy=True,
+                    )
         keep[t["id"]] = t
         if t["done"] or first:
             continue
@@ -185,8 +201,8 @@ def reconcile(s, rows, source, now):
     for t, prior in changes:
         if not prior and not t.get("mailPicked"):
             notify(s, t, "New item", now)
-        elif prior and prior["due"] != t["due"]:
-            notify(s, t, "Deadline changed", now)
+        elif prior and school_notice(prior)["due"] != school_notice(t)["due"]:
+            notify(s, school_notice(t), "Deadline changed", now)
     reminders(s, now)
 
 
@@ -220,9 +236,12 @@ def reminders(s, now=None):
     if notice:
         notify(s, *notice, now)
     for t in s["tasks"].values():
-        if t["done"] or not t["due"]:
+        if t["done"]:
             continue
-        if 0 < t["due"] - now <= 72 * 3600:
+        source = school_notice(t)
+        if source["due"] and 0 < source["due"] - now <= 72 * 3600:
+            notify(s, source, "Due within 72 hours", now)
+        elif t["due"] and 0 < t["due"] - now <= 72 * 3600:
             notify(s, t, "Due within 72 hours", now)
 
     # Drop stale, completed and superseded mail before sending or retrying.
@@ -238,7 +257,7 @@ def reminders(s, now=None):
         }
 
     def active(a):
-        if a.get("localOnly") or s["tasks"].get(a.get("task"), {}).get("privateStudy"):
+        if a.get("localOnly"):
             return False
         if a.get("report"):
             settings = s.get("coachSettings", {})
@@ -251,9 +270,10 @@ def reminders(s, now=None):
             return a["courseNotice"] in visible and now - a["at"] < 86400
         if a["task"] == "quercus-access":
             return notice and a["due"] == notice[0]["due"] and a["kind"] == notice[1]
-        t = s["tasks"].get(a["task"])
+        t = school_notice(s["tasks"].get(a["task"], {}))
         return (
             t
+            and not t.get("privateStudy")
             and not t["done"]
             and t["due"] == a["due"]
             and (not t["due"] or t["due"] > now)

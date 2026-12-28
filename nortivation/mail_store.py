@@ -215,7 +215,8 @@ def canvas_match(s, row):
         cid = re.match(r"canvas-(\d+)-", task["id"])
         if ids is not None and (not cid or int(cid[1]) not in ids):
             continue
-        target = extract.sections(task["title"] + " " + task["course"])
+        canonical = task.get("canvasTitle", task["title"])
+        target = extract.sections(canonical + " " + task["course"])
         if target and section and target.isdisjoint(section):
             continue
         remote = task.get("canvasDue", task.get("due"))
@@ -240,9 +241,25 @@ def canvas_match(s, row):
             != datetime.fromtimestamp(row["due"], zone).date()
         ):
             continue
-        if normal(task["title"]) == normal(row["title"]):
+        if normal(canonical) == normal(row["title"]):
             matches.append(task)
     return matches[0] if len(matches) == 1 else None
+
+
+def for_school(s, item):
+    # Once an assignment has been adopted, the binding is to this Canvas account.
+    # An identical course and task ID on a different account is a separate task.
+    school = workspace(s).get("schools", {}).get(item["id"])
+    if school and school != s.get("baseline"):
+        return None
+    chosen = s["tasks"].get(item["task"])
+    if chosen and chosen["source"] == "Canvas" and school:
+        return chosen
+    return canvas_match(s, item["data"])
+
+
+def bind_school(s, item):
+    workspace(s).setdefault("schools", {})[item["id"]] = s["baseline"]
 
 
 def signature(item, match):
@@ -256,11 +273,19 @@ def resolve(s, item):
     """Re-evaluate provenance on access, including a later Canvas sync."""
     row = item["data"].copy()
     current = item["term"] == offering(s)
-    match = canvas_match(s, row) if current else None
+    match = for_school(s, item) if current else None
     edit = item.get("edit")
     approved = (
         edit
-        and edit["signature"] == signature(item, match)
+        and (
+            edit["signature"] == signature(item, match)
+            or (
+                match
+                and edit["signature"] == signature(item, None)
+                and edit["fields"].get("due")
+                == match.get("canvasDue", match.get("due"))
+            )
+        )
         and edit["term"] == offering(s)
     )
     if approved:
@@ -299,6 +324,14 @@ def resolve(s, item):
         row["reason"] = "Confirmed locally"
     row.update(
         id=item["id"],
+        version=key(
+            signature(item, match),
+            item.get("edit"),
+            offering(s),
+            status,
+            task["id"] if task else "",
+            task.get("due") if task else None,
+        ),
         state=status,
         provider="Paste" if item["scope"] == "paste" else "Outlook",
         task=task["id"] if task else "",
@@ -318,6 +351,7 @@ def listed(s):
                 k: row[k]
                 for k in (
                     "id",
+                    "version",
                     "kind",
                     "course",
                     "section",
@@ -363,6 +397,10 @@ def relink(s, old, new):
         for k, v in box.get("adopted", {}).items()
         if new or v != old
     }
+    if not new:
+        box["schools"] = {
+            k: v for k, v in box.get("schools", {}).items() if k in box["adopted"]
+        }
     for item in box["items"].values():
         if item["task"] == old:
             item["task"] = new
@@ -381,7 +419,15 @@ def preserve_picks(s, old, *, different=False):
         local = {
             k: v
             for k, v in task.items()
-            if k not in ("url", "submissionStatus", "mailPicked", "canvasDue")
+            if k
+            not in (
+                "url",
+                "submissionStatus",
+                "mailPicked",
+                "canvasDue",
+                "canvasTitle",
+                "localTitle",
+            )
         }
         local.update(
             id=new,
@@ -408,7 +454,7 @@ def reconcile_picks(s, old, source_changed):
         task = s["tasks"].get(item["task"])
         if not task or task["source"] != "local" or item["term"] != offering(s):
             continue
-        match = canvas_match(s, item["data"])
+        match = for_school(s, item)
         if not match or match.get("mailPicked"):
             continue
         for name in ("estimatedHours", "weight", "priority", "block"):
@@ -418,11 +464,20 @@ def reconcile_picks(s, old, source_changed):
         match["checked"] = task["checked"] or match["checked"]
         match["done"] = match["checked"] or match["submitted"]
         match["mailPicked"] = True
+        bind_school(s, item)
+        edit = item.get("edit")
+        if (
+            edit
+            and edit["signature"] == signature(item, None)
+            and edit["fields"].get("due") == match.get("due")
+        ):
+            edit["signature"] = signature(item, match)
         if task.get("due") != match.get("due"):
             match["canvasDue"] = match["due"]
             match["due"] = task.get("due")
             match["privateStudy"] = True
         if task["title"] != item["data"]["title"]:
+            match["canvasTitle"] = match["title"]
             match["localTitle"] = task["title"]
             match["title"] = task["title"]
             match["privateStudy"] = True

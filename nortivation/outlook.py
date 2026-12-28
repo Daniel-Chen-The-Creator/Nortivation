@@ -313,22 +313,11 @@ def paste(data: Paste):
     return {"ids": ids}
 
 
-def version(item, row):
-    return mail.key(
-        item["refs"][-1]["revision"],
-        row["canvasId"],
-        row["canvasDue"],
-        item.get("edit"),
-        row["state"] == "ignored",
-    )
-
-
 @router.post("/detail")
 def detail(data: Target):
     with db() as s:
         item = find(s, data.id)
         row = mail.resolve(s, item)
-        row["version"] = version(item, row)
         row["evidence"] = [
             {k: r.get(k) for k in ("sent", "quote", "proposed", "due", "sender")}
             for r in reversed(item["refs"])
@@ -357,7 +346,36 @@ def detail(data: Target):
     return row
 
 
+def reviewed_fields(task):
+    return {
+        k: task[k]
+        for k in ("title", "course", "due", "canvasDue", "privateStudy")
+        if k in task
+    }
+
+
+def remember_change(edit, task, before):
+    after = reviewed_fields(task)
+    if after != before:
+        edit["applied"] = dict(task=task["id"], before=before, after=after)
+
+
+def undo_confirmation(s, item):
+    edit = item.pop("edit", {})
+    change = edit.get("applied")
+    if not change:
+        return
+    task = s["tasks"].get(change["task"])
+    # Changes to the task or official deadline since the review take precedence.
+    if task and reviewed_fields(task) == change["after"]:
+        for k in change["after"].keys() - change["before"].keys():
+            task.pop(k, None)
+        task.update(change["before"])
+        reminders(s)
+
+
 def confirm(s, item, row, data):
+    affected = None
     matched = s["tasks"].get(row["canvasId"])
     fields = dict(
         title=data.title or row["title"],
@@ -386,8 +404,20 @@ def confirm(s, item, row, data):
             else "",
             zone=s["zone"],
         )
+        if (
+            matched
+            and data.choice
+            and not item["task"]
+            and any(matched.get("weekPicks", {}).values())
+        ):
+            # The student chose this Canvas task before the notice arrived.
+            item["task"] = matched["id"]
+            matched["mailPicked"] = True
+            mail.bind_school(s, item)
+            mail.workspace(s).setdefault("adopted", {})[item["id"]] = matched["id"]
         if item["task"] and item["task"] in s["tasks"]:
             task = s["tasks"][item["task"]]
+            affected = task, reviewed_fields(task)
             if task["source"] == "Canvas":
                 apply_deadline(task, due)
             else:
@@ -417,6 +447,8 @@ def confirm(s, item, row, data):
     item["edit"] = dict(
         fields=fields, signature=mail.signature(item, matched), term=mail.offering(s)
     )
+    if affected:
+        remember_change(item["edit"], *affected)
 
 
 def apply_deadline(task, due):
@@ -455,8 +487,11 @@ def adopt(s, item, row, week):
     elif s["tasks"][tid]["source"] == "Canvas":
         task = s["tasks"][tid]
         task["mailPicked"] = True
+        mail.bind_school(s, item)
         if item.get("edit"):
+            before = reviewed_fields(task)
             apply_deadline(task, row["due"])
+            remember_change(item["edit"], task, before)
     choose_in(s, WeekChoice(task=tid, week=week, selected=True))
     item["task"] = tid
     mail.workspace(s).setdefault("adopted", {})[item["id"]] = tid
@@ -470,7 +505,7 @@ def action(data: Action):
         box = mail.workspace(s)
         item = find(s, data.id)
         row = mail.resolve(s, item)
-        if data.version and data.version != version(item, row):
+        if data.version and data.version != row["version"]:
             raise HTTPException(
                 409, "The sources changed. Reopen this item to review it."
             )
@@ -478,7 +513,7 @@ def action(data: Action):
             box["ignored"][data.id] = dict(at=stamp(), scope=item["scope"])
         elif data.action == "undo":
             if not box["ignored"].pop(data.id, None):
-                item.pop("edit", None)
+                undo_confirmation(s, item)
         elif row["state"] == "ignored":
             raise HTTPException(409, "Restore this item before using it.")
         elif data.action == "confirm":

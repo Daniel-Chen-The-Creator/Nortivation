@@ -438,7 +438,7 @@ export function createOutlook({
         ? pretty(local(row.due).slice(0, 10)) + " " + local(row.due).slice(-5)
         : "No deadline";
     const label = needs(row) ? "Edit & confirm" : "Add to this week";
-    return `<div class="pickChip suggested mailPick ${hue(row.course)}">
+    return `<div class="pickChip suggested mailPick ${hue(row.course)}" data-version="${row.version}">
       <button type="button" class="pickOpen" data-act="mail-detail" data-id="${row.id}" aria-label="Review ${title}">
         <span class="pickLabel"><b>${title}</b><small>${esc(row.course)} · ${esc(info)}</small><small>${source(row)}</small></span>
       </button>
@@ -547,7 +547,7 @@ export function createOutlook({
       !inWeek;
     modal(
       r.kind,
-      `<article class="mailUI mailStack" data-mail-detail="${id}">
+      `<article class="mailUI mailStack" data-mail-detail="${id}" data-version="${r.version}">
       <div><div class="row between wrap"><b>${esc(r.course || "Check course")} ${esc(r.section)}</b><span class="mailTag ${needs(r) ? "attention" : ""}">${tags[r.state]}</span></div>
       <h3>${esc(r.title)}</h3><p>${source(r)} · ${esc(r.reason)}</p></div>
       <div class="mailFacts">
@@ -563,6 +563,7 @@ export function createOutlook({
           (
             e,
           ) => `<blockquote>${esc(e.quote)}<footer>${esc(e.sender || source(r))} · ${e.sent ? fmt(e.sent) + " " + esc(state().zone) : "Sent time unknown"}</footer>
+        ${e.due && e.due !== r.due ? `<small>Reported deadline · ${fmt(e.due)} ${esc(state().zone)}</small>` : ""}
         ${e.link ? link(e.link, "Open in Outlook") : ""}</blockquote>`,
         )
         .join("")}</div>
@@ -618,14 +619,15 @@ export function createOutlook({
       returnToCard();
       return toast("Mail details cleared.");
     }
+    const version = el.closest("[data-version]")?.dataset.version;
     if (action === "ignore" || action === "undo") {
-      await call("action", { action, id });
+      await call("action", { action, id, version });
       await refresh();
       return detail(id);
     }
     if (action === "add") {
       const w = week();
-      await call("action", { action, id, week: w });
+      await call("action", { action, id, week: w, version });
       await refresh();
       if (dialog.open) dialog.close();
       return toast(
