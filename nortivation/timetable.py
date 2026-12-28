@@ -214,6 +214,8 @@ def export(state):
                 m["room"],
             )
     for t in state["tasks"].values():
+        if t.get("privateStudy"):
+            continue
         if not t["done"] and t.get("block"):
             block = t["block"]
             local_day = block["day"]

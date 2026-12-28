@@ -11,6 +11,7 @@ const releases =
 
 export function createAssistant({
   highlights = () => "",
+  mailNotes = () => "",
   api,
   button,
   esc,
@@ -80,6 +81,7 @@ export function createAssistant({
     assisted = !!data.saved.assisted;
     pendingDraft = null;
     const m = data.meeting;
+    const courseMail = mailNotes(day, index);
     modal(
       m.code + (m.section ? " · " + m.section : ""),
       `<article class="briefCard" data-week="${data.week}">
@@ -88,13 +90,14 @@ export function createAssistant({
       <h3>${m.start} – ${m.end} ${m.room ? " · " + esc(m.room) : ""}</h3>
       <span>${esc(state().zone)} · ${["", "Weekly", "Odd weeks", "Even weeks"][m.repeat]}</span></div>
       ${data.sources.some((n) => n.fields.includes("changes")) ? '<p class="verifyClass">Check the original before changing plans. Times and rooms above are from your timetable.</p>' : ""}
+      ${courseMail ? `<section class="mailBrief mailUI"><h3>Course mail</h3>${courseMail}</section>` : ""}
       ${Object.keys(labels)
         .map((k) => row(k, data))
         .join("")}
       <section class="briefRow"><h3>Due in 14 days</h3><div>
       ${data.deadlines.map((t) => button("task", "", `<strong>${esc(t.title)}</strong><span>${local(t.due).replace("T", " ")}</span>`, "briefDeadline", t.id, t.title)).join("") || '<span class="briefEmpty">No open deadlines found</span>'}
       </div></section>
-      ${!data.sources.length ? `<small>${data.syllabus ? "No fresh notes matched this class. Check Quercus for changes." : "Add course material below or connect Canvas in Settings."}</small>` : ""}
+      ${!data.sources.length && !courseMail ? `<small>${data.syllabus ? "No fresh notes matched this class. Check Quercus for changes." : "Add course material below or connect Canvas in Settings."}</small>` : ""}
       ${material(data)}
       <div class="row wrap">${state().courses.some((c) => c.name === m.code) ? button("goAssignment", "plus", "Add assignment", "primary", m.code) : ""}
       ${button("editOne", "edit", "Edit timetable", "outline", index)}${button("settings", "settings", "Settings", "text")}</div>

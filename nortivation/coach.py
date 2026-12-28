@@ -243,6 +243,7 @@ def prompt(s, data, now):
                 t
                 for t in insights.active_tasks(s, now.tzinfo)
                 if not t["done"]
+                and not t.get("privateStudy")
                 and (
                     planner.monday(now.date()).isoformat()
                     in planner.task_weeks(t, now.tzinfo)

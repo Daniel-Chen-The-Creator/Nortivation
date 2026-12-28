@@ -1,3 +1,4 @@
+import { createOutlook } from "./outlook.js";
 import { createCoach } from "./coach.js";
 import { createAssistant } from "./brief.js";
 import { icon } from "./icons.js";
@@ -126,7 +127,29 @@ const coach = createCoach({
     $("#weekShelf")?.scrollIntoView({ block: "center" });
   },
 });
+const mail = createOutlook({
+  api,
+  button,
+  esc,
+  icon,
+  link,
+  local,
+  modal,
+  pretty,
+  refresh,
+  state: () => s,
+  toast,
+  week: () => monday(selected),
+  monday,
+  hue,
+  settings,
+});
 const assistant = createAssistant({
+  mailNotes: (day, index) =>
+    classNotes(day, index)
+      .filter((n) => n.mail)
+      .map(noticeRow)
+      .join(""),
   highlights: coach.highlights,
   api,
   button,
@@ -140,9 +163,19 @@ const assistant = createAssistant({
   state: () => s,
   toast,
 });
+let refreshStarted = 0;
+let refreshApplied = 0;
 async function refresh(force = true) {
-  const data = await api("state");
+  const ticket = ++refreshStarted;
+  const [data, mailView] = await Promise.all([
+    api("state"),
+    api("outlook/overview", {}).catch(() => null),
+  ]);
+  if (ticket < refreshApplied) return;
+  refreshApplied = ticket;
+  const mailChanged = mail.load(mailView);
   const changed =
+    mailChanged ||
     !live ||
     data.revision !== live.revision ||
     data.software?.status !== live.software?.status ||
@@ -158,6 +191,15 @@ async function refresh(force = true) {
     plan = null;
     if (dialog.open && dialog.querySelector(".coachDialog")) dialog.close();
   }
+  const schoolChanged =
+    data.syncing !== live?.syncing ||
+    data.schoolRetryAfter !== live?.schoolRetryAfter ||
+    data.courseUpdates?.scanning !== live?.courseUpdates?.scanning ||
+    data.courseUpdates?.checked !== live?.courseUpdates?.checked ||
+    data.courseUpdates?.limited !== live?.courseUpdates?.limited ||
+    data.lastSync !== live?.lastSync ||
+    data.developer?.status !== live?.developer?.status ||
+    data.error !== live?.error;
   live = data;
   if (!s) {
     s = live;
@@ -170,11 +212,26 @@ async function refresh(force = true) {
       selected = sessionStorage.weekDate;
   }
   s = live;
+  const panel = dialog.open && dialog.querySelector(".settings .schoolPanel");
+  if (panel && schoolChanged) {
+    const expanded = panel.querySelector("details[open]");
+    const focused = panel.contains(document.activeElement)
+      ? document.activeElement.dataset.act
+      : null;
+    panel.outerHTML = schoolStatus();
+    const next = dialog.querySelector(".schoolPanel");
+    const details = next.querySelector("details");
+    if (expanded && details) details.open = true;
+    if (focused)
+      Array.from(next.querySelectorAll("button"))
+        .find((item) => item.dataset.act === focused)
+        ?.focus({ preventScroll: true });
+  }
   const prev = now;
   clock();
   if (prev && prev.slice(0, 10) !== today && selected === prev.slice(0, 10))
     selected = today;
-  if (force || changed || prev !== now) {
+  if (force || changed || schoolChanged || prev !== now) {
     if (document.activeElement?.id !== "search" || force) render();
     notify();
   }
@@ -187,7 +244,7 @@ function notify() {
   )
     return;
   const items = live.alerts.filter(
-    (a) => !a.read && a.at > Number(localStorage.desktop),
+    (a) => !a.localOnly && !a.read && a.at > Number(localStorage.desktop),
   );
   if (items.length) {
     const a = items[0];
@@ -552,7 +609,7 @@ function weekChip(t, suggestion) {
         ? "No deadline"
         : "";
   const meta = [t.course, deadline].filter(Boolean).join(" · ");
-  const text = `<span class="pickLabel"><b>${esc(t.title)}</b><small><span>${esc(t.course)}</span>${deadline ? " · " + esc(deadline) : ""}</small></span>`;
+  const text = `<span class="pickLabel"><b>${esc(t.title)}</b><small><span>${esc(t.course)}</span>${deadline ? " · " + esc(deadline) : ""}${suggestion ? " · Quercus" : ""}</small></span>`;
   const label = esc(t.title + " · " + meta);
   if (suggestion)
     return `<button type="button" class="pickChip suggested ${hue(t.course)}" data-act="pickWeek" data-id="${esc(t.id)}" title="Add to this week · ${label}" aria-label="Add to this week · ${label}">${icon("plus")}${text}</button>`;
@@ -565,14 +622,14 @@ function weekChip(t, suggestion) {
 
 const weekMarkup = new WeakMap();
 function weekShelf(w) {
-  const recommendations = weekSuggestions(w),
+  const recommendations = mail.suggestions(w, weekSuggestions(w)),
     mine = weekTasks(w);
   if (!$("#weekShelf")) {
     $("#weekPlanner").insertAdjacentHTML(
       "afterend",
       `<section class="card" id="weekShelf" aria-label="Weekly tasks">
     <section aria-labelledby="recTitle">
-      <div class="pickHead row between wrap"><h3 id="recTitle" class="row">${icon("plan")}Quercus suggestions <small id="recCount"></small></h3><span id="recWeek"></span></div>
+      <div class="pickHead row between wrap"><h3 id="recTitle" class="row">${icon("plan")}<span id="recLabel">Quercus suggestions</span> <small id="recCount"></small></h3><span id="recWeek"></span></div>
       <div id="suggestedTasks" class="pickList"></div>
     </section>
     <section aria-labelledby="myWeekTitle">
@@ -587,15 +644,20 @@ function weekShelf(w) {
   const newWeek = form.dataset.week !== w;
   form.dataset.week = w;
   $("#recWeek").textContent = spanText(w);
+  $("#recLabel").textContent = mail.hasMail()
+    ? "Study suggestions"
+    : "Quercus suggestions";
   $("#recCount").textContent = recommendations.length;
   $("#myCount").textContent = mine.length;
-  const empty = !s.canvas
-    ? `Connect Quercus for assignment suggestions. ${button("settings", "", "Settings", "text")}`
-    : s.error
-      ? "Sync paused. Check Quercus in Settings."
-      : mine.some((t) => t.source === "Canvas")
-        ? "No more suggestions for this week."
-        : "No matching Quercus assignments this week.";
+  const empty = mail.hasMail()
+    ? `No other suggestions this week. ${button("mail-review", "", "Review course mail", "text")}`
+    : !s.canvas
+      ? `Connect Quercus for assignment suggestions. ${button("settings", "", "Settings", "text")}`
+      : s.error
+        ? "Check the latest sync message in Settings."
+        : mine.some((t) => t.source === "Canvas")
+          ? "No more suggestions for this week."
+          : "No matching Quercus assignments this week.";
   for (const [el, list, isSuggestion, msg] of [
     [$("#suggestedTasks"), recommendations, true, empty],
     [
@@ -606,8 +668,9 @@ function weekShelf(w) {
     ],
   ]) {
     const content =
-      list.map((t) => weekChip(t, isSuggestion)).join("") ||
-      `<p class="pickEmpty">${msg}</p>`;
+      list
+        .map((t) => (t.mail ? mail.chip(t.mail) : weekChip(t, isSuggestion)))
+        .join("") || `<p class="pickEmpty">${msg}</p>`;
     if (weekMarkup.get(el) !== content) {
       el.innerHTML = content;
       weekMarkup.set(el, content);
@@ -637,7 +700,10 @@ function focusPicker() {
       .replace(/[^\p{L}\p{N}]/gu, "");
   function draw() {
     const terms = input.value.trim().split(/\s+/).map(fold).filter(Boolean);
-    const items = weekTasks(w).filter((t) => !t.done);
+    const items = [
+      ...weekTasks(w).filter((t) => !t.done),
+      { id: "", title: "General study", course: "No task" },
+    ];
     const rows = items.filter((t) => {
       const key = fold(t.title + " " + t.course);
       return terms.every((part) => key.includes(part));
@@ -663,10 +729,8 @@ function focusPicker() {
       t = s.tasks[id];
     if (
       s.focus.active ||
-      !t ||
-      t.done ||
-      w !== monday(selected) ||
-      !withinWeek(t, w)
+      (id && (!t || t.done || !withinWeek(t, w))) ||
+      w !== monday(selected)
     ) {
       dialog.close();
       return toast("Your week changed. Please choose again.");
@@ -965,7 +1029,7 @@ async function submitAssignment(form, fields) {
 
 function render() {
   sessionStorage.weekDate = selected;
-  const count = s.alerts.filter((a) => !a.read).length;
+  const count = s.alerts.filter((a) => !a.read).length + mail.count();
   const focused = document.activeElement,
     quickActive = focused?.id === "quickTitle";
   const weekScroll = $(".weeklist")?.scrollTop || 0;
@@ -977,14 +1041,16 @@ function render() {
     .map(([v, title]) => button(v, v, title, view === v ? "active" : ""))
     .join("");
   $("#tools").innerHTML =
-    button(
-      "sync",
-      "sync",
-      "",
-      "square " + (s.syncing ? "spin" : ""),
-      "",
-      "Sync now",
-    ) +
+    (schoolBlocked(s.developer)
+      ? ""
+      : button(
+          "sync",
+          "sync",
+          "",
+          "square " + (s.syncing ? "spin" : ""),
+          "",
+          s.syncing ? "Syncing…" : "Sync now",
+        )) +
     button(
       "alerts",
       "bell",
@@ -1063,12 +1129,14 @@ function lanes(events) {
   return events;
 }
 function notices() {
-  return s.courseUpdates?.markers || [];
+  return [...(s.courseUpdates?.markers || []), ...mail.markers()];
 }
 function markerStyle(n) {
   return n.stale || n.review
     ? "verify"
-    : n.kind === "Class change"
+    : ["Class change", "Room change", "Cancelled", "Rescheduled"].includes(
+          n.kind,
+        )
       ? "change"
       : ["Prepare", "Quiz"].includes(n.kind)
         ? "prep"
@@ -1104,7 +1172,8 @@ function byWeek(w) {
 }
 function updatesStrip(w) {
   const info = s.courseUpdates;
-  if (!info?.on || !s.term?.meetings.length) return "";
+  if ((!info?.on && !mail.markers().length) || !s.term?.meetings.length)
+    return "";
   const week = byWeek(w),
     count = week.length,
     review = notices().filter((n) => n.review && !n.day).length;
@@ -1116,11 +1185,11 @@ function updatesStrip(w) {
     ? highlight.course +
       " · " +
       (highlight.kind === "Announcement" ? highlight.title : highlight.excerpt)
-    : info.scanning
+    : info?.scanning
       ? "Checking course material…"
       : review
         ? review + " undated notes to review"
-        : info.issues.length
+        : info?.issues?.length
           ? "Some sources unavailable"
           : "No updates for this week";
   return `<button type="button" class="updateStrip ${highlight ? markerStyle(highlight) : "news"}" data-act="notices" data-id="${count ? "week" : "all"}">
@@ -1167,6 +1236,7 @@ function noteChips(day) {
   return `<button class="noteChip ${markerStyle(n)}" data-act="notices" data-id="${day}" title="${esc(n.course + " · " + n.title)}">${markerName(n)}${notes.length > 1 ? " +" + (notes.length - 1) : ""}</button>`;
 }
 function noticeRow(n) {
+  if (n.mail) return mail.reviewRow(n);
   return `<button class="updateRow" data-act="notice" data-id="${n.id}"><span class="row wrap">${badge([n])}<b>${esc(n.course)}</b><small>${markerDay(n)}</small></span><strong>${esc(n.title)}</strong>${n.excerpt !== n.title ? `<span class="updateExcerpt">${esc(n.excerpt)}</span>` : ""}</button>`;
 }
 let lastNotices = "week";
@@ -1424,10 +1494,22 @@ function taskForm(t, day = selected, time = "09:00") {
 }
 const downloadURL =
   "https://github.com/Daniel-Chen-The-Creator/Nortivation/releases/latest";
+function schoolBlocked(d) {
+  return ["Paused", "Rejected", "Expired", "Session ended"].includes(d?.status);
+}
 function schoolStatus() {
   const d = s.developer;
   const rows = Object.values(s.tasks).filter((t) => t.source === "Canvas");
+  const blocked = schoolBlocked(d);
+  const failure = s.schoolFailure;
+  const desktop = s.launch ? s.launch === "desktop" : s.software?.desktop;
+  const retryAfter = s.schoolRetryAfter || failure?.retryAfter;
+  const waiting = retryAfter > Date.now() / 1000;
   const status =
+    (s.syncing && "Syncing…") ||
+    (!blocked && waiting && !failure && "Waiting to retry") ||
+    (!blocked && d?.status !== "Rechecking" && failure?.label) ||
+    (s.error && d?.status === "Connected" && "Sync issue") ||
     d?.status ||
     (s.canvas
       ? "Connected via OAuth"
@@ -1436,29 +1518,39 @@ function schoolStatus() {
         : "Not connected");
   const expiry = d?.expires ? local(d.expires).replace("T", " ") : "";
   const action = d?.enabled && (!s.canvas || d.status);
-  const hint =
-    d?.status === "Paused"
-      ? "Developer mode is off. Cached tasks are still available."
-      : d?.status === "Session ended"
-        ? "The temporary session ended. Connect again to resume."
-        : d?.status === "Rejected"
-          ? "Quercus rejected the connection. Check your access and replace the credential."
-          : d?.status === "Expired"
-            ? "The expiry you entered has passed. Replace the credential to resume."
-            : "";
+  const startup = desktop
+    ? "Choose Quit in the desktop window. Check ~/.nortivation/.env and reopen the app."
+    : "Stop the server with Control+C or stop its login job. Check the project .env and restart.";
+  const hint = {
+    Paused:
+      "Personal testing is off or the school has changed. Only the author testing their own Quercus account should set NORTIVATION_QUERCUS_DEV=1. Leave your saved connection in place.",
+    Rechecking: "Waiting for a fresh sync. Saved tasks are still available.",
+    "Session ended": "The temporary session ended. Connect again to resume.",
+    Rejected: "Quercus rejected this credential (HTTP 401). Check your access.",
+    Expired: "Your recorded expiry has passed.",
+  }[d?.status];
+  const replacement =
+    d?.status === "Rejected" || d?.status === "Expired"
+      ? d.enabled
+        ? " Replace your credential to resume."
+        : " Use the original test setup to renew personal access."
+      : "";
   return `<section class="schoolPanel">
  <div class="row wrap between"><b>Quercus / Canvas</b><span class="connectionState ${s.error || hint ? "attention" : ""}">${esc(status)}</span></div>
- <p>${esc(s.canvasHost)} · Checks every ${s.poll}s while running.</p>
+ <p>${esc(s.canvasHost)} · ${blocked ? "Sync stopped · saved tasks kept" : `Normally checks every ${s.poll}s`}</p>
  ${s.canvas ? `<div class="syncCounts"><span><b>${s.syncedCourses}</b> Courses</span><span><b>${rows.length}</b> Assignments</span><span><b>${rows.filter((t) => !t.done).length}</b> Open</span></div>` : ""}
  ${s.lastSync ? `<p>Last successful sync · ${local(s.lastSync).replace("T", " ")}</p>` : ""}
  ${expiry ? `<p>Access expiry · ${expiry} (${esc(s.zone)})<br>${d.remember ? "Mac Keychain" : "Temporary session"} · Reminders at 72h and 24h.</p>` : ""}
- ${hint || s.error ? `<p class="syncProblem">${esc(hint || s.error)}</p>` : ""}
+ ${hint || s.error ? `<p class="syncProblem">${esc((hint || s.error) + replacement)}</p>` : ""}
  <div class="row wrap">
  ${action ? button("testQuercus", "", d.status ? "Replace token" : "Connect test account", "primary") : ""}
- ${s.canvas || s.feed ? button("sync", "sync", "Sync now", "outline") : ""}
+ ${(s.canvas || s.feed) && !blocked && !waiting && !s.syncing ? button("sync", "sync", "Sync now", "outline") : ""}
  ${s.canvas ? button("disconnect", "", "Disconnect", "outline", "canvas") : s.canCanvas ? button("connect", "", "Connect Quercus / Canvas", "primary", "canvas") : ""}
  </div>
  ${action ? "<p>Developer testing only · Your own Quercus account.</p>" : !s.canvas && !s.canCanvas ? "<p>Use the private calendar feed below. Full API access needs a school-approved OAuth key.</p>" : ""}
+ ${waiting ? `<p>Retry after ${local(retryAfter).replace("T", " ")} · ${esc(s.zone)}</p>` : ""}
+ <details ${blocked ? "open" : ""}><summary>Running the ${desktop ? "desktop app" : "source version"} · v${esc(s.software?.current)}</summary><p>${startup} Refreshing the page cannot reload settings. Port 8765 can only serve one copy.</p></details>
+ ${d?.restored ? "<p>Using your Mac’s saved test connection. New credentials require the original developer setup.</p>" : ""}
  ${markerSettings()}</section>`;
 }
 
@@ -1500,13 +1592,13 @@ async function testSchool(f, fields) {
 }
 function schoolWarning() {
   const d = s.developer;
-  if (!d?.status) return "";
+  if (!d?.status || d.status === "Rechecking") return "";
   const remaining = d.expires - Date.now() / 1000;
   if (d.status === "Connected" && remaining > 72 * 3600) return "";
   const msg =
     d.status === "Connected"
       ? `Quercus access expires ${local(d.expires).replace("T", " ")} · ${esc(s.zone)}`
-      : `Quercus sync paused · ${esc(d.status)}. Saved tasks kept.`;
+      : `Quercus · ${esc(d.status)}. Saved tasks kept.`;
   return `<div class="error row wrap between"><span>${msg}</span>${button("settings", "settings", "Review connection", "outline")}</div>`;
 }
 
@@ -1542,6 +1634,7 @@ function settings() {
  ${assistant.updateSummary(s.software)}
  ${reminderSettings()}
  ${schoolStatus()}
+ ${mail.card()}
  ${!s.canvas ? `<section><b>Private calendar feed</b><p>In Quercus, open Calendar → Calendar Feed. Paste your private .ics link below. Dated items only. Keep this link secret.</p>${s.customFeed ? button("removeFeed", "", "Remove feed", "outline") : `<form id="feedForm"><input type="password" name="url" required maxlength="4096" aria-label="Calendar link" autocomplete="off" placeholder="${esc(s.canvasHost)}/…ics"><button class="outline">Connect calendar feed</button></form>`}</section>` : ""}
  ${coach.status()}
  <section><b>Share Nortivation</b><p>Send a friend the public app. Their download starts with an empty planner. Your data stays on this computer.</p><div class="row wrap">${button("share", "", "Copy download link", "outline")}${link(downloadURL, "Mac &amp; Windows downloads")}${link("https://github.com/Daniel-Chen-The-Creator/Nortivation/archive/refs/heads/main.zip", "Source ZIP")}</div></section>
@@ -1822,12 +1915,13 @@ const $$ = (q) => Array.from(document.querySelectorAll(q));
 function alerts() {
   modal(
     "Notifications",
-    `<div class="row between">${button("settings", "settings", "Settings", "text")}${button("read", "check", "Mark all read", "text")}</div>${s.alerts.map((a) => `<div class="notice"><b class="${a.read ? "" : "violet"}">${esc(a.kind)}</b><p>${esc(a.course)} · ${esc(a.title)}</p><small>${local(a.at).replace("T", " ")}${a.due ? (a.task === "quercus-access" ? " · Expires " : " · Due ") + local(a.due).replace("T", " ") : ""}</small>${a.courseNotice && notices().some((n) => n.id === a.courseNotice) ? button("notice", "", "Check original notice", "text", a.courseNotice) : ""}</div>`).join("") || "<p>New items, date changes and 72-hour reminders appear here.</p>"}`,
+    `<div class="row between">${button("settings", "settings", "Settings", "text")}${button("read", "check", "Mark all read", "text", mail.briefId())}</div>${mail.inbox()}${s.alerts.map((a) => `<div class="notice"><b class="${a.read ? "" : "violet"}">${esc(a.kind)}</b><p>${esc(a.course)} · ${esc(a.title)}</p><small>${local(a.at).replace("T", " ")}${a.due ? (a.task === "quercus-access" ? " · Expires " : " · Due ") + local(a.due).replace("T", " ") : ""}</small>${a.courseNotice && notices().some((n) => n.id === a.courseNotice) ? button("notice", "", "Check original notice", "text", a.courseNotice) : ""}</div>`).join("") || "<p>New items, date changes and 72-hour reminders appear here.</p>"}`,
   );
 }
 function planningTasks() {
   return open()
     .filter((t) => {
+      if (t.privateStudy) return false;
       if (t.source !== "Canvas" || !s.term?.meetings.length) return true;
       const d = dueDay(t);
       return (
@@ -1856,7 +1950,9 @@ function study() {
 function promptText() {
   const busy = days.flatMap((_, i) => {
     let d = plus(today, i);
-    return schedule(d).map((m) => d + " " + m.start + "–" + m.end);
+    return schedule(d)
+      .filter((m) => !m.task?.privateStudy)
+      .map((m) => d + " " + m.start + "–" + m.end);
   });
   return `Create a realistic seven-day study plan starting ${now} with at most ${$("#budget").value} minutes per day. Use 25-minute blocks, avoid the busy times, prioritize deadlines and flag overdue or infeasible tasks. Busy times: ${busy.join(", ")}. Task deadlines:\n${planningTasks()
     .map((t, i) => "#" + (i + 1) + " " + (t.due ? local(t.due) : "unscheduled"))
@@ -1866,6 +1962,7 @@ function promptText() {
 async function act(b) {
   const { act: a, id } = b.dataset,
     t = s.tasks[id];
+  if (a.startsWith("mail-")) return mail.act(a.slice(5), id, b);
   if (a.startsWith("coach-")) return coach.act(a.slice(6), id, b);
   if (a.startsWith("brief-")) return assistant.act(a.slice(6), id);
   if (["calendar", "tasks", "plan"].includes(a)) {
@@ -1931,7 +2028,7 @@ async function act(b) {
   if (a === "testQuercus") return developerForm();
   if (a === "alerts") return alerts();
   if (a === "read") {
-    await api("read", {});
+    await api("read", { brief: id });
     await refresh();
     return alerts();
   }
@@ -2156,12 +2253,22 @@ async function act(b) {
     dialog.close();
   }
   if (a === "sync") {
-    if (!s.canvas && !s.feed) return settings();
+    if ((!s.canvas && !s.feed) || schoolBlocked(s.developer)) return settings();
     b.classList.add("spin");
-    await api("sync", {});
-    await refresh();
-    if (b.closest(".schoolPanel") && dialog.open) settings();
-    toast(s.error || (s.syncing ? "Sync in progress" : "Sync checked"));
+    try {
+      const result = await api("sync", {});
+      await refresh();
+      toast(
+        result.status === "busy" || s.syncing
+          ? "Sync in progress"
+          : s.error ||
+              (result.status === "synced"
+                ? "Sync completed"
+                : "Check the connection in Settings."),
+      );
+    } finally {
+      b.classList.remove("spin");
+    }
     return;
   }
   if (a === "desktop") {
@@ -2304,6 +2411,7 @@ document.addEventListener("submit", async (e) => {
   const b = e.submitter;
   if (b) b.disabled = true;
   try {
+    if (f.id.startsWith("mail")) return await mail.submit(f, fields);
     if (f.id === "noticeTask") {
       const n = notices().find((n) => n.id === f.dataset.marker);
       if (!n) throw Error("This note changed. Reopen the calendar.");
@@ -2456,7 +2564,10 @@ document.addEventListener("submit", async (e) => {
   }
 });
 dialog.addEventListener("close", () => {
+  // The browser queues close events. A sign-in can already have reopened Settings.
+  if (dialog.open) return;
   if ($("#quercusTest")) $("#quercusTest").reset();
+  mail.cleanup();
   document.body.append($("#toast"));
 });
 setInterval(tick, 250);

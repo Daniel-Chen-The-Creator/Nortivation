@@ -146,6 +146,23 @@ def check(path, home):
             and not first["coach"]["monitoring"]
         )
         assert request("/api/coach")["picks"] == []
+        inbox = request("/api/outlook/overview", {})
+        assert not inbox["connected"] and not inbox["items"]
+        if os.environ.get("NORTIVATION_BUILD_OUTLOOK_CLIENT_ID"):
+            assert inbox["configured"]
+            assert inbox["personal"] == (
+                os.environ.get("NORTIVATION_BUILD_OUTLOOK_PERSONAL") == "1"
+            )
+        (suggestion,) = request(
+            "/api/outlook/paste",
+            dict(
+                course="ABC123",
+                sent="2027-01-11T09:00",
+                body="Problem Set 2 is now due Jan 15 at 5 pm Toronto time.",
+            ),
+        )["ids"]
+        assert request("/api/outlook/detail", {"id": suggestion})["state"] == "review"
+        assert not request("/api/state")["tasks"]
         mark = dict(
             course="ABC101", current=80, assessed=50, expected=90, target=85, credits=1
         )
@@ -161,6 +178,8 @@ def check(path, home):
             "/brief.css",
             "/coach.js",
             "/coach.css",
+            "/outlook.js",
+            "/outlook.css",
             "/mark.svg",
             "/inter.woff2",
             "/ridge.svg",
@@ -182,12 +201,14 @@ def check(path, home):
         assert key in request("/api/state")["tasks"]
     with running(path, home):
         saved = request("/api/state")
+        assert request("/api/outlook/overview", {})["items"][0]["id"] == suggestion
         assert saved["tasks"][key]["title"] == "Review lab notes"
         assert saved["taskWeeks"][key] == []
         assert saved["focus"]["history"][0]["duration"] >= 1000
         assert saved["term"]["meetings"][0]["start"] == "10:00"
     print(
-        "Verified embedded runtime, assets, time zones, PDF, calendar, focus, duplicate launch and restart."
+        "Verified embedded runtime, Outlook dependencies and local review, assets, "
+        "time zones, PDF, calendar, focus, duplicate launch and restart."
     )
 
 

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from . import connections as conn
+from .retry import retry_after
 from .store import db
 from .timetable import DAYS
 
@@ -840,14 +841,17 @@ def scan(force=False, stop=None):
                 return
             courses = timetable_courses(s)
             auth = s["auth"]["canvas"]
-            if (
-                auth.get("developer")
-                and conn.dev_status(auth, int(time.time())) != "Connected"
+            if auth.get("developer") and (
+                conn.dev_status(auth, int(time.time())) != "Connected"
+                or auth["slot"] not in conn._session
             ):
+                # Only the main sync can initiate a Keychain read. It requests
+                # another notice scan once the connection has been verified.
                 return
-            if time.time() < s.get("noticeRetry", 0):
+            if s.get("schoolFailure") or time.time() < s.get("noticeRetry", 0):
                 return
             account = conn.source_id(s)
+            school_generation = s.get("schoolGeneration", 0)
             generation = s.get("noticeGeneration", 0)
             term = s.get("term")
             zone = ZoneInfo(s["zone"])
@@ -867,6 +871,8 @@ def scan(force=False, stop=None):
                     old = cache.get(slot, {})
                     if old.get("offering") != course:
                         old = {}
+                    if old.get("blocked") and not force:
+                        continue
                     wait = (
                         conn.POLL if source == "Announcement" else max(900, conn.POLL)
                     )
@@ -895,15 +901,17 @@ def scan(force=False, stop=None):
                             404: "Unavailable",
                             429: "Rate limited",
                         }.get(status, "Could not refresh")
-                        entry = {**old, "clipped": old.get("clipped", False)}
-                        if status == 429:
+                        entry = {
+                            **old,
+                            "clipped": old.get("clipped", False),
+                            "blocked": status in (400, 401, 403, 404),
+                        }
+                        if status in (429, 503):
                             header = exc.response.headers.get("Retry-After", "")
-                            retry = int(time.time()) + max(
-                                300,
-                                int(header)
-                                if header.isdigit() and len(header) < 9
-                                else 0,
-                            )
+                            stamp = int(time.time())
+                            retry = retry_after(header, stamp)
+                            if status == 429 and retry <= stamp:
+                                retry = stamp + 300
                     entry.update(
                         attempt=int(time.time()),
                         offering=course,
@@ -915,6 +923,16 @@ def scan(force=False, stop=None):
                         if (
                             not enabled(current)
                             or conn.source_id(current) != account
+                            or current.get("schoolGeneration", 0) != school_generation
+                            or current.get("schoolFailure")
+                            or (
+                                auth.get("developer")
+                                and (
+                                    current["auth"].get("canvas") != auth
+                                    or conn.dev_status(auth, int(time.time()))
+                                    != "Connected"
+                                )
+                            )
                             or current.get("noticeGeneration", 0) != generation
                             or course not in current.get("canvasCourses", [])
                         ):

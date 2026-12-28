@@ -3,6 +3,7 @@
 import io
 import json
 import re
+import time
 from datetime import date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -212,6 +213,15 @@ def syllabus(data: Target):
                 409, "Connect a matching Canvas course and enable course updates."
             )
         account = conn.source_id(s)
+        generation = s.get("schoolGeneration", 0)
+        auth = s["auth"]["canvas"]
+        if conn.school_retry_after(s):
+            raise HTTPException(429, "Wait for the school retry time in Settings.")
+        if auth.get("developer") and (
+            conn.dev_status(auth, int(time.time())) != "Connected"
+            or auth["slot"] not in conn._session
+        ):
+            raise HTTPException(409, "Check the Quercus connection in Settings.")
     try:
         key = conn.token("canvas")["access"]
         with httpx.Client(
@@ -244,6 +254,14 @@ def syllabus(data: Target):
     with db() as s:
         if (
             account != conn.source_id(s)
+            or generation != s.get("schoolGeneration", 0)
+            or (
+                auth.get("developer")
+                and (
+                    auth != s["auth"].get("canvas")
+                    or conn.dev_status(auth, int(time.time())) != "Connected"
+                )
+            )
             or not updates.enabled(s)
             or ids != occurrence(s, data)[-1]
         ):

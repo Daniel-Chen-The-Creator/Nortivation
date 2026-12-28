@@ -21,7 +21,8 @@ import jwt
 from icalendar import Calendar
 
 from . import chatgpt
-from .store import db, digest
+from .startup import personal_values
+from .store import DEV_SWITCH, db, digest
 
 ORIGIN = "http://127.0.0.1:8765"
 CANVAS = (os.getenv("CANVAS_BASE") or "https://q.utoronto.ca").rstrip("/")
@@ -155,10 +156,37 @@ def exchange(provider, **fields):
 # Only the project author's single-user development process can exercise a
 # manually issued credential. Distributed clients use Canvas OAuth or iCal.
 QUERCUS = "https://q.utoronto.ca"
-DEV = (
-    os.getenv("NORTIVATION_QUERCUS_DEV", os.getenv("NORTHWEEK_QUERCUS_DEV")) == "1"
-    and CANVAS == QUERCUS
-)
+DEV = DEV_SWITCH == "1" and CANVAS == QUERCUS
+
+
+def mac_restore_preference():
+    """A source launch may resume the author's existing desktop Keychain slot.
+
+    Read only the opt-in from the private Mac config. Never load its other
+    settings into the source process or open the test-token endpoint this way.
+    An explicit setting in the shell or checkout (including 0) wins.
+    """
+    if (
+        sys.platform != "darwin"
+        or getattr(sys, "frozen", False)
+        or CANVAS != QUERCUS
+        or "NORTIVATION_QUERCUS_DEV" in os.environ
+        or "NORTHWEEK_QUERCUS_DEV" in os.environ
+        or os.getenv("NORTIVATION_HOME")
+        or os.getenv("NORTHWEEK_HOME")
+        or os.getenv("PYTHON_DOTENV_DISABLED")
+    ):
+        return False
+    values = personal_values()
+    base = (values.get("CANVAS_BASE") or QUERCUS).rstrip("/")
+    return (
+        base == QUERCUS
+        and values.get("NORTIVATION_QUERCUS_DEV", values.get("NORTHWEEK_QUERCUS_DEV"))
+        == "1"
+    )
+
+
+RESTORE_SAVED = mac_restore_preference()
 KEYCHAIN_SERVICE = "Nortivation Quercus development"
 LEGACY_SERVICE = "Northweek Quercus development"
 _session = {}
@@ -182,13 +210,15 @@ class DevelopmentPaused(Exception):
 def dev_status(auth, stamp):
     if not auth.get("developer"):
         return None
-    if not DEV or auth["host"] != QUERCUS:
-        return "Paused"
     if stamp >= auth["expires"]:
         _session.pop(auth["slot"], None)
         return "Expired"
     if auth.get("rejected"):
         return "Rejected"
+    if CANVAS != QUERCUS or auth.get("host") != QUERCUS:
+        return "Paused"
+    if not DEV and not (RESTORE_SAVED and auth.get("remember") is True):
+        return "Paused"
     if auth["slot"] not in _session and not auth.get("remember"):
         return "Session ended"
     return "Connected"
@@ -213,7 +243,6 @@ def forget_dev(auth):
     if not auth.get("developer"):
         return
     slot = auth["slot"]
-    _session.pop(slot, None)
     if auth.get("remember"):
         vault = mac_vault()
         if vault is None:
@@ -221,6 +250,7 @@ def forget_dev(auth):
         service = keychain_service(auth)
         if vault.get_password(service, slot) is not None:
             vault.delete_password(service, slot)
+    _session.pop(slot, None)
 
 
 def dev_access(auth):
@@ -235,6 +265,8 @@ def dev_access(auth):
             secret = None
         if not secret:
             raise DevelopmentPaused("Keychain unavailable")
+        if auth["expires"] <= time.time():
+            raise DevelopmentPaused("Expired")
         _session[slot] = secret
     return _session[slot]
 
@@ -286,7 +318,16 @@ def token(provider):
     with db() as s:
         old = s["auth"][provider].copy()
     if provider == "canvas" and old.get("developer"):
-        return {"access": dev_access(old)}
+        access = dev_access(old)
+        # A native unlock can outlive the connection it was requested for.
+        with db() as s:
+            if s["auth"].get(provider) != old:
+                _session.pop(old["slot"], None)
+                raise DevelopmentPaused("Session ended")
+            status = dev_status(old, int(time.time()))
+            if status != "Connected":
+                raise DevelopmentPaused(status)
+        return {"access": access}
     if old["expires"] > time.time() + 90:
         return old
     changed = exchange(
@@ -410,6 +451,14 @@ def calendar_rows(data, zone):
             submitted=False,
             url="",
         )
+
+
+def school_retry_after(s):
+    retry = max(
+        s.get("noticeRetry", 0) if "canvas" in s["auth"] else 0,
+        s.get("schoolFailure", {}).get("retryAfter", 0),
+    )
+    return retry if retry and retry > time.time() else 0
 
 
 def source_id(s):

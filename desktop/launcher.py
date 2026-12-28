@@ -23,11 +23,14 @@ def existing_planner():
             conn.request("GET", "/")
             reply = conn.getresponse()
             html = reply.read(8192)
-            return (
+            if not (
                 reply.status == 200
                 and b"<title>Nortivation" in html
                 and b'src="/app.js"' in html
-            )
+            ):
+                return False
+            kind = reply.getheader("X-Nortivation-Launch")
+            return kind if kind in ("desktop", "source") else "unknown"
         except (OSError, http.client.HTTPException):
             time.sleep(0.15)
         finally:
@@ -44,12 +47,29 @@ def show_error(message):
     root.destroy()
 
 
-def serve(sock, probe):
-    from dotenv import load_dotenv
+def reopen_planner(kind):
+    if kind != "desktop":
+        from tkinter import Tk, messagebox
 
-    # Never read a .env from Downloads, a disk image or the launch directory.
-    if not probe:
-        load_dotenv(Path.home() / ".nortivation" / ".env", interpolate=False)
+        root = Tk()
+        root.withdraw()
+        messagebox.showinfo(
+            "Nortivation is already running",
+            (
+                "The source server is using port 8765. Stop it with Control+C in its terminal, or stop its login job."
+                if kind == "source"
+                else "An earlier Nortivation is using port 8765. Choose Quit in its window or stop the source server with Control+C."
+            )
+            + "\n\nThis opens that session. To use the installed settings, exit the previous server and reopen Nortivation.",
+            parent=root,
+        )
+        root.destroy()
+    webbrowser.open(URL)
+
+
+def serve(sock, probe):
+    # store loads the per-user .env before choosing a database. A frozen
+    # build never reads configuration from the bundle or working directory.
     import uvicorn
 
     from nortivation import connections as conn
@@ -68,8 +88,8 @@ def serve(sock, probe):
         ):
             raise ValueError(
                 "Your previous planner used a different school or feed. "
-                "Copy your personal configuration to ~/.nortivation/.env "
-                "and reopen Nortivation. Your saved work is unchanged."
+                "Check the school or feed setting in ~/.nortivation/.env "
+                "and reopen Nortivation. Do not copy tokens. Your saved work is unchanged."
             )
     server = uvicorn.Server(
         uvicorn.Config(
@@ -217,6 +237,36 @@ def controller(worker, probe):
         raise RuntimeError("The local server stopped unexpectedly.")
 
 
+def check_mail_runtime(probe):
+    """Only in a marked disposable installation. No sign-in or Keychain access."""
+    import ssl
+
+    import certifi
+    import msal
+
+    if not ssl.create_default_context(cafile=certifi.where()).get_ca_certs():
+        raise RuntimeError("Missing certificate authorities")
+    if not callable(msal.PublicClientApplication.acquire_token_interactive):
+        raise RuntimeError("MSAL desktop sign-in is missing")
+    if sys.platform == "darwin":
+        from keyring.backends.macOS import Keyring
+
+        if not callable(Keyring.set_password):
+            raise RuntimeError("Missing Mac secure storage")
+    elif sys.platform == "win32":
+        from nortivation.mail_vault import dpapi
+
+        file = probe / "synthetic.dpapi"
+        cache = dpapi(file)
+        cache.save("synthetic test payload")
+        if (
+            cache.load() != "synthetic test payload"
+            or b"synthetic" in file.read_bytes()
+        ):
+            raise RuntimeError("Secure storage check failed")
+        file.unlink()
+
+
 def main():
     if os.name == "posix":
         os.umask(0o077)
@@ -244,13 +294,16 @@ def main():
                 sock.bind((HOST, PORT))
                 sock.listen(128)
             except OSError:
-                if existing_planner():
+                previous = existing_planner()
+                if previous:
                     if not probe:
-                        webbrowser.open(URL)
+                        reopen_planner(previous)
                     return 0
                 raise RuntimeError(
                     f"Another program is using port {PORT}. Close it and reopen Nortivation."
                 ) from None
+            if probe:
+                check_mail_runtime(probe)
             serve(sock, probe)
         if releases.shutdown.is_set():
             from nortivation.store import HOME

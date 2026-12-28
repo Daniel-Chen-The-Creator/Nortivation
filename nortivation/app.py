@@ -1,23 +1,39 @@
 import os
 import secrets
+import sys
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, available_timezones
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from . import briefs, chatgpt, coach, insights, planner, releases, updates
+from . import (
+    briefs,
+    chatgpt,
+    coach,
+    insights,
+    mail_digest,
+    mail_sync,
+    outlook,
+    planner,
+    releases,
+    updates,
+)
 from . import connections as conn
+from .retry import retry_after
 from .store import ROOT, db, milliseconds, reconcile, reminders, stop_interval
+from .tasks import Effort, Task, WeekChoice, choose_in, save_in
 from .timetable import Model, T, Term, export, parse_csv, parse_pdf
 
 DEFAULT_LIMITS = dict(start="08:00", end="22:00", daily=[120] * 7)
@@ -26,6 +42,14 @@ mail_lock = threading.Lock()
 wake = threading.Event()
 flows = {}
 Provider = Literal["gmail", "canvas"]
+LEGACY_PAUSE = "Quercus sync paused. Check Settings. Saved tasks kept."
+DEV_ISSUES = {
+    "Paused": "Personal testing is off. Check your local startup settings. Saved tasks kept.",
+    "Expired": "Quercus access has expired. Saved tasks kept.",
+    "Rejected": "Quercus rejected the credential (HTTP 401). Replace it in Settings. Saved tasks kept.",
+    "Session ended": "The temporary Quercus session ended. Saved tasks kept.",
+    "Keychain unavailable": "Unlock your Mac Keychain and allow access, then choose Sync now. If the entry is missing, replace the credential. Saved tasks kept.",
+}
 
 
 def now():
@@ -33,6 +57,7 @@ def now():
 
 
 def apply_course_sync(s, rows, source):
+    s.pop("schoolFailure", None)
     previous = s.get("canvasCourses", [])
     reconcile(s, rows, source, now())
     if {c["id"]: c["code"] for c in previous} != {
@@ -41,54 +66,134 @@ def apply_course_sync(s, rows, source):
         updates.reset(s)
 
 
-def sync(force_updates=False):
-    if not sync_lock.acquire(False):
+def school_failure(s, label, message, *, transient=False, after=0):
+    failure = dict(label=label, transient=transient, retryAfter=after)
+    if transient:
+        count = min(5, s.get("schoolFailure", {}).get("count", 0) + 1)
+        failure.update(count=count, nextTry=max(after, now() + conn.POLL * 2**count))
+    s.update(error=message, schoolFailure=failure)
+
+
+def is_current(s, source, generation, auth):
+    return (
+        conn.source_id(s) == source
+        and s.get("schoolGeneration", 0) == generation
+        and (not auth.get("developer") or s["auth"].get("canvas") == auth)
+    )
+
+
+def school_blocked(s, auth):
+    label = conn.dev_status(auth, now())
+    if label in DEV_ISSUES:
+        school_failure(s, label, DEV_ISSUES[label])
+        return True
+    return False
+
+
+def school_error(s, auth, exc):
+    if isinstance(exc, conn.DevelopmentPaused):
+        label = str(exc)
+        school_failure(s, label, DEV_ISSUES.get(label, "Check Quercus in Settings."))
         return
+    status, after = None, 0
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        after = retry_after(exc.response.headers.get("Retry-After"), now())
+    if status == 401 and auth.get("developer"):
+        s["auth"]["canvas"]["rejected"] = True
+        conn._session.pop(auth["slot"], None)
+        reminders(s)
+        school_failure(s, "Rejected", DEV_ISSUES["Rejected"])
+        return
+    if status in (400, 401):
+        label, message = (
+            "Authorization needed",
+            "Reconnect your school account or check the calendar link.",
+        )
+    elif status == 403:
+        label, message = (
+            "Access denied",
+            "Check course permissions with your school, then retry.",
+        )
+    elif status == 429:
+        label, message = (
+            "Rate limited",
+            "School request limit reached. Nortivation will retry automatically.",
+        )
+    elif status in (408, 425) or status and status >= 500:
+        label, message = (
+            "Temporarily unavailable",
+            "The school service is unavailable. Nortivation will retry automatically.",
+        )
+    elif isinstance(exc, httpx.TransportError):
+        label, message = (
+            "Offline",
+            "Check your network. Nortivation will retry automatically.",
+        )
+    else:
+        label, message = (
+            "Sync failed",
+            "Check the school connection and retry in Settings.",
+        )
+    school_failure(
+        s,
+        label,
+        (f"HTTP {status}. " if status else "") + message + " Saved tasks kept.",
+        transient=bool(
+            isinstance(exc, httpx.TransportError)
+            or status in (408, 425, 429)
+            or status
+            and status >= 500
+        ),
+        after=after,
+    )
+
+
+def sync(force_updates=False, *, scheduled=False):
+    if not sync_lock.acquire(False):
+        return "busy"
     try:
         with db() as s:
             source = conn.source_id(s)
+            if not source:
+                return "unconfigured"
             zone = s["zone"]
-            current_auth = s["auth"].get("canvas", {}).copy()
+            auth = s["auth"].get("canvas", {}).copy()
+            generation = s.get("schoolGeneration", 0)
             feed = s.get("calendarUrl") or conn.FEED
-        if not source:
-            return
+            if school_blocked(s, auth):
+                return "blocked"
+            failure = s.get("schoolFailure", {})
+            # A missing opt-in can be corrected by restarting. Other permanent
+            # failures need user action, not an endless background retry.
+            if (
+                scheduled
+                and failure
+                and not failure["transient"]
+                and failure["label"] not in ("Paused", "Session ended")
+            ):
+                return "blocked"
+            if conn.school_retry_after(s) or (
+                scheduled and failure.get("nextTry", 0) > time.time()
+            ):
+                return "waiting"
         try:
             rows = conn.pull(source, zone, feed)
-            with db() as s:
-                if conn.source_id(s) == source:
-                    apply_course_sync(s, rows, source)
-                    if updates.enabled(s):
-                        updates.request(force_updates)
         except Exception as exc:
-            status = (
-                exc.response.status_code
-                if isinstance(exc, httpx.HTTPStatusError)
-                else None
-            )
             with db() as s:
-                if conn.source_id(s) != source:
-                    return
-                if current_auth.get("developer"):
-                    auth = s["auth"].get("canvas")
-                    if auth != current_auth:
-                        return
-                    if status == 401:
-                        auth["rejected"] = True
-                        reminders(s)
-                        s["error"] = (
-                            "Quercus rejected this credential. Replace it in Settings. Saved tasks kept."
-                        )
-                        return
-                    if isinstance(exc, conn.DevelopmentPaused):
-                        s["error"] = (
-                            "Quercus sync paused. Check Settings. Saved tasks kept."
-                        )
-                        return
-                s["error"] = (
-                    "Sync failed. Previous tasks kept. "
-                    + (f"HTTP {status}. " if status else "")
-                    + "Check your connection or reconnect in Settings."
-                )
+                if not is_current(s, source, generation, auth) or school_blocked(
+                    s, auth
+                ):
+                    return "discarded"
+                school_error(s, auth, exc)
+            return "failed"
+        with db() as s:
+            if not is_current(s, source, generation, auth) or school_blocked(s, auth):
+                return "discarded"
+            apply_course_sync(s, rows, source)
+            if updates.enabled(s):
+                updates.request(force_updates)
+        return "synced"
     finally:
         sync_lock.release()
 
@@ -120,14 +225,12 @@ def send_pending():
 
 
 def worker(stop):
-    next_sync = next_mail = failures = 0
+    next_sync = next_mail = 0
     while not stop.is_set():
         try:
             if now() >= next_sync:
-                sync()
-                with db() as s:
-                    failures = min(5, failures + 1) if s["error"] else 0
-                    next_sync = now() + conn.POLL * (2**failures)
+                sync(scheduled=True)
+                next_sync = now() + conn.POLL
             with db() as s:
                 reminders(s)
             if now() >= next_mail:
@@ -146,29 +249,49 @@ def worker(stop):
 @asynccontextmanager
 async def lifespan(app):
     with db() as s:
-        if s["auth"].get("canvas", {}).get("host", conn.CANVAS) != conn.CANVAS:
-            s["auth"].pop("canvas", None)
-        if s.get("calendarUrl") and not s["calendarUrl"].startswith(conn.CANVAS + "/"):
-            s.pop("calendarUrl")
-        if s["baseline"] and conn.source_id(s) != s["baseline"]:
-            clear_remote(s)
+        auth = s["auth"].get("canvas", {})
+        if auth.get("developer") and auth.get("host") != conn.CANVAS:
+            school_blocked(s, auth)
+        else:
+            if auth.get("host", conn.CANVAS) != conn.CANVAS:
+                s["auth"].pop("canvas", None)
+            if s.get("calendarUrl") and not s["calendarUrl"].startswith(
+                conn.CANVAS + "/"
+            ):
+                s.pop("calendarUrl")
+            if s["baseline"] and conn.source_id(s) != s["baseline"]:
+                clear_remote(s)
     stop = threading.Event()
     job = threading.Thread(target=worker, args=(stop,), daemon=True)
     scanner = threading.Thread(target=updates.worker, args=(stop,), daemon=True)
     companion = threading.Thread(target=coach.worker, args=(stop,), daemon=True)
+    inbox = threading.Thread(target=mail_sync.worker, args=(stop,), daemon=True)
+    inbox.start()
     companion.start()
     scanner.start()
     job.start()
     yield
     stop.set()
+    mail_sync.shutdown()
     wake.set()
     updates.request()
     job.join(timeout=2)
     scanner.join(timeout=2)
     companion.join(timeout=2)
+    inbox.join(timeout=2)
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, error: RequestValidationError):
+    if request.url.path.startswith("/api/outlook/"):
+        return JSONResponse(
+            {"detail": "Check the Outlook form and use a shorter text if needed."},
+            status_code=422,
+        )
+    return await request_validation_exception_handler(request, error)
 
 
 @app.middleware("http")
@@ -189,6 +312,10 @@ async def local_only(request: Request, call_next):
         if not length.isdigit() or int(length) > 6_000_000 or "transfer-encoding" in h:
             return Response(status_code=413)
     res = await call_next(request)
+    if request.url.path == "/":
+        res.headers["X-Nortivation-Launch"] = (
+            "desktop" if getattr(sys, "frozen", False) else "source"
+        )
     res.headers.update(
         {
             "Cache-Control": "no-store",
@@ -218,6 +345,9 @@ def state():
                 "focus",
             )
         }
+        developer = developer_state(s)
+        if developer and developer["status"] == "Rechecking" and s["error"]:
+            public["error"] = "Waiting for a fresh Quercus sync. Saved tasks kept."
         return dict(
             **public,
             taskWeeks={k: planner.task_weeks(t, zone) for k, t in s["tasks"].items()},
@@ -232,7 +362,10 @@ def state():
                 s.get("googleClient") and not os.getenv("GOOGLE_CLIENT_ID")
             ),
             canvas="canvas" in s["auth"],
-            developer=developer_state(s),
+            developer=developer,
+            schoolFailure=s.get("schoolFailure"),
+            schoolRetryAfter=conn.school_retry_after(s),
+            launch="desktop" if getattr(sys, "frozen", False) else "source",
             courseUpdates=updates.public(s),
             software=releases.public(),
             syncedCourses=len(s.get("canvasCourses", [])),
@@ -363,6 +496,8 @@ def focus_change(
                 title=task["title"] if task else "General study",
                 since=milliseconds(),
             )
+            if task and task.get("privateStudy"):
+                clock["active"]["privateStudy"] = True
         elif action in ("pause", "resume", "finish"):
             if not current:
                 raise HTTPException(409, "No active session.")
@@ -466,20 +601,6 @@ def change_course(action: Literal["add", "rename", "remove"], data: CourseChange
         )
 
 
-class Block(Model):
-    day: date
-    start: str = Field(pattern=T)
-    end: str = Field(pattern=T)
-
-
-class Effort(Model):
-    weight: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
-    estimatedHours: float | None = Field(
-        default=None, gt=0, le=10000, allow_inf_nan=False
-    )
-    priority: Literal["Low", "Normal", "High"] = "Normal"
-
-
 @app.post("/api/effort/{id}")
 def local_effort(id: str, data: Effort):
     with db() as s:
@@ -490,66 +611,9 @@ def local_effort(id: str, data: Effort):
     return True
 
 
-class Task(Effort):
-    title: str = Field(min_length=1, max_length=200)
-    course: str = Field(default="Personal", max_length=60)
-    due: datetime | None = None
-    block: Block | None = None
-    week: date | None = None
-
-
 def save(data, id=None):
     with db() as s:
-        if id and s["tasks"].get(id, {}).get("source") != "local":
-            raise HTTPException(404, "Unknown personal task")
-        key = id or secrets.token_hex(12)
-        old = s["tasks"].get(key, {})
-        due = data.due
-        if due:
-            zone = ZoneInfo(s["zone"])
-            if due.tzinfo is None:
-                due = due.replace(tzinfo=zone)
-                if datetime.fromtimestamp(due.timestamp(), zone) != due:
-                    raise HTTPException(422, "Time skipped by daylight saving")
-            if not 1970 < due.year < 2100:
-                raise HTTPException(422, "Check the year")
-        if data.block:
-            block = data.block
-            if not 1970 < block.day.year < 2100 or block.start >= block.end:
-                raise HTTPException(
-                    422, "Choose an end time after the start, on the same day."
-                )
-            zone = ZoneInfo(s["zone"])
-            for value in (block.start, block.end):
-                dt = datetime.fromisoformat(f"{block.day}T{value}").replace(tzinfo=zone)
-                if datetime.fromtimestamp(dt.timestamp(), zone) != dt:
-                    raise HTTPException(422, "Time skipped by daylight saving")
-        week = None
-        if data.week and not data.block and not due:
-            week = (data.week - timedelta(days=data.week.weekday())).isoformat()
-        s["tasks"][key] = dict(
-            week=week,
-            weekPicks=old.get("weekPicks", {}),
-            block=data.block.model_dump(mode="json") if data.block else None,
-            id=key,
-            title=data.title,
-            course=data.course or "Personal",
-            estimatedHours=data.estimatedHours
-            if "estimatedHours" in data.model_fields_set
-            else old.get("estimatedHours"),
-            weight=data.weight
-            if "weight" in data.model_fields_set
-            else old.get("weight"),
-            priority=data.priority
-            if "priority" in data.model_fields_set
-            else old.get("priority", "Normal"),
-            due=int(due.timestamp()) if due else None,
-            source="local",
-            url="",
-            checked=old.get("checked", False),
-            done=old.get("done", False),
-            submitted=False,
-        )
+        save_in(s, data, id)
         reminders(s)
     return True
 
@@ -559,36 +623,10 @@ def create(data: Task):
     return save(data)
 
 
-class WeekChoice(Model):
-    task: str = Field(min_length=1, max_length=128)
-    week: date
-    selected: bool
-
-
 @app.post("/api/week-choice")
 def set_week_choice(data: WeekChoice):
-    """Change only this week's membership, never submission state or reminders."""
-    if not 1970 <= data.week.year <= 2099:
-        raise HTTPException(422, "Choose a week between 1970 and 2099.")
-    week = planner.monday(data.week).isoformat()
     with db() as s:
-        task = s["tasks"].get(data.task)
-        if not task:
-            raise HTTPException(404, "Task no longer available.")
-        if data.selected and task["done"]:
-            raise HTTPException(409, "Choose an open task.")
-        task.setdefault("weekPicks", {})[week] = data.selected
-        plan = s.get("weekPlans", {}).get(week)
-        if not data.selected and plan:
-            stamp = datetime.fromtimestamp(now(), ZoneInfo(s["zone"])).strftime(
-                "%Y-%m-%dT%H:%M"
-            )
-            plan["slots"] = [
-                b
-                for b in plan["slots"]
-                if b["task"] != data.task or b["day"] + "T" + b["start"] <= stamp
-            ]
-            plan["missing"] = [b for b in plan["missing"] if b["task"] != data.task]
+        choose_in(s, data, at=now())
     return True
 
 
@@ -607,6 +645,10 @@ def update(id: str, action: Literal["done", "open", "delete"]):
             if t["source"] != "local":
                 raise HTTPException(403, "Read-only")
             del s["tasks"][id]
+            if t.get("privateStudy"):
+                from .mail_store import relink
+
+                relink(s, id, "")
         else:
             t["checked"] = action == "done"
             t["done"] = t["checked"] or t["submitted"]
@@ -614,11 +656,17 @@ def update(id: str, action: Literal["done", "open", "delete"]):
     return True
 
 
+class ReadNotices(Model):
+    brief: str = Field(default="", max_length=24)
+
+
 @app.post("/api/read")
-def read():
+def read(data: ReadNotices | None = None):
     with db() as s:
         for a in s["alerts"]:
             a["read"] = True
+        if data and data.brief:
+            mail_digest.mark_read(s.outlook, data.brief)
     return True
 
 
@@ -627,8 +675,27 @@ def developer_state(s):
     status = conn.dev_status(auth, now())
     if status is None and not conn.DEV:
         return None
+    if status == "Connected":
+        if s["error"] == DEV_ISSUES["Keychain unavailable"]:
+            status = "Keychain unavailable"
+        elif (
+            s["error"] == LEGACY_PAUSE
+            or s["error"] in DEV_ISSUES.values()
+            or (
+                auth.get("remember")
+                and auth["slot"] not in conn._session
+                and not s.get("schoolFailure")
+            )
+        ):
+            status = "Rechecking"
     return dict(
-        enabled=conn.DEV,
+        enabled=conn.DEV and conn.CANVAS == conn.QUERCUS,
+        restored=bool(
+            status in ("Connected", "Rechecking", "Keychain unavailable")
+            and not conn.DEV
+            and conn.RESTORE_SAVED
+            and auth.get("remember")
+        ),
         keychain=conn.DEV and conn.mac_vault() is not None,
         status=status,
         expires=auth.get("expires") if status else None,
@@ -669,6 +736,8 @@ def dev_connect(value, expires, remember):
     try:
         with db() as s:
             old = s["auth"].get("canvas", {}).copy()
+            if old and conn.school_retry_after(s):
+                raise HTTPException(429, "Wait for the school retry time in Settings.")
         if old and not old.get("developer"):
             raise HTTPException(409, "Disconnect Canvas OAuth before testing.")
         try:
@@ -706,6 +775,7 @@ def dev_connect(value, expires, remember):
                         raise HTTPException(409, "Connection changed. Please retry.")
                     if not old:
                         clear_remote(s)
+                    s["schoolGeneration"] = s.get("schoolGeneration", 0) + 1
                     s["auth"]["canvas"] = auth
                     s["alerts"] = [
                         a for a in s["alerts"] if a["task"] != "quercus-access"
@@ -783,8 +853,7 @@ def feed(data: Feed):
 
 @app.post("/api/sync")
 def manual_sync():
-    sync(force_updates=True)
-    return True
+    return {"status": sync(force_updates=True)}
 
 
 class SoftwareAction(Model):
@@ -1085,6 +1154,8 @@ def callback(
                     elif s["auth"].get("canvas", {}).get("user") != auth.get("user"):
                         clear_remote(s)
                     if provider == "canvas":
+                        s["schoolGeneration"] = s.get("schoolGeneration", 0) + 1
+                        s.pop("schoolFailure", None)
                         updates.reset(s)
                     s["auth"][provider] = auth
                 wake.set()
@@ -1097,6 +1168,11 @@ def callback(
 
 
 def clear_remote(s):
+    from .mail_store import preserve_picks
+
+    previous = s["tasks"]
+    s["schoolGeneration"] = s.get("schoolGeneration", 0) + 1
+    s.pop("schoolFailure", None)
     chatgpt.stop_auto(s)
     updates.reset(s)
     s.pop("showUpdates", None)
@@ -1109,6 +1185,7 @@ def clear_remote(s):
         canvasCourses=[],
         error="",
     )
+    preserve_picks(s, previous)
     s["alerts"] = [a for a in s["alerts"] if a["task"] in s["tasks"]]
     s["sent"] = {k: v for k, v in s["sent"].items() if k.split(":")[0] in s["tasks"]}
     reminders(s)
@@ -1250,6 +1327,7 @@ def plan(data: Plan, request: Request):
         planner.busy.release()
 
 
+app.include_router(outlook.router)
 app.include_router(coach.router)
 app.include_router(briefs.router)
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True))

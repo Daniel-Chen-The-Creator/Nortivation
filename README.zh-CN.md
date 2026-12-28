@@ -16,7 +16,7 @@
 
 Mac 在苹果菜单的“关于本机”里查看芯片。当前安装包未经 Apple Developer ID 签名和公证，也没有 Windows 发布者证书，系统可能会提示或阻止启动。请核对发布来源与 SHA256SUMS.txt，也可使用下方的源码方式。
 
-1. 升级前先退出旧程序，使用 Mac 后台自启的用户需要先停用旧服务。桌面版沿用原有本地数据库。若原来在项目里配置过 `.env`，请先核对并将自己的配置放入 `~/.nortivation/.env`，切勿分享。
+1. 升级前先退出旧程序，使用 Mac 后台自启的用户需要先停用旧服务。桌面版沿用原有本地数据库。若原来在项目里配置过 `.env`，请先核对并仅将需要的设置放入 `~/.nortivation/.env`，切勿分享。
 2. 打开 Nortivation，默认浏览器会自动打开[学习网站](http://127.0.0.1:8765)。点 **Upload PDF** 上传课表，或点 **Add task** 创建任务。账号连接仍需个人单独配置。
 3. 关掉浏览器标签页后，保持电脑唤醒并最小化小窗口即可继续提醒。点 **Open planner** 重新打开网页。点 **Quit** 或关闭小窗口会停止同步和提醒。
 4. 要卸载时先退出程序。Mac 从应用程序中移除，Windows 在设置的已安装应用中卸载。卸载会保留个人数据。
@@ -97,6 +97,14 @@ sh start.sh
 - 点 **Save timetable** 保存。点击某一天的日期查看课程和当天截止任务。点击课程可以修改。**Agenda** 适合小屏浏览。
 - 网站只保留一份当前课表。换学期前可以用 **Export .ics** 导出上课安排和有日期的未完成任务。它是一次性快照，重复导入其他日历可能产生重复事件。
 
+## Mac 上恢复作者本人的 Quercus 开发测试连接
+
+普通用户应使用学校批准的 OAuth 或私人日历订阅。以下步骤只适用于作者本人在 `https://q.utoronto.ca` 测试已授权的账号。
+
+1. 在 **Settings → Quercus / Canvas** 确认当前是安装版还是源码版。8765 端口只能运行一份服务。请在安装版小窗口点 **Quit**，或在运行源码的终端按 Control+C。若之前用项目安装了登录启动项，请在旧项目目录运行 `python3 mac_background.py remove` 先停用。刷新浏览器不会重载配置。
+2. 只在个人 Mac 的 `~/.nortivation/.env` 中保存一行非机密开关 `NORTIVATION_QUERCUS_DEV=1`，目录应为本人所有，文件权限建议为 600。不要复制整个项目配置或把令牌写进文件。检查终端和项目里新旧开关是否明确关闭。默认目录的 Mac 源码版在未设开关时，只可恢复已经记住的同一钥匙串连接，不能通过这条路径添加或更换令牌。
+3. 从 Applications 重新打开安装版，核对 **Last successful sync** 确实更新。钥匙串锁定时解锁后点 **Sync now**。临时会话在重启时结束，过期或被拒绝时需在原测试环境更换授权。403 需检查课程权限，429 或断网会自动等待后重试。要关闭测试，请移除各处新旧开关或显式设为 0 后重启。断开 Canvas 会移除其缓存任务。已采纳的邮件任务会保留本地记录。
+
 ## 连接 Quercus
 
 **最容易的路径**是在 Quercus 的 **Calendar → Calendar Feed** 复制私人订阅链接，打开本网站右上角 **Settings → Private calendar feed**，粘贴后点击 **Connect calendar feed**。链接相当于密码，不要发到 GitHub 或贴进聊天。
@@ -124,6 +132,43 @@ sh start.sh
 本地英文规则按课程代码、LEC / TUT / PRA、日期和教学周匹配。公告里的 “this week” 以学校时区的发布日期为准。第一周从开学日所在周的周一算起。明确写了 “No tutorial this week” 或指定周的 Tutorial 栏写了 “None” 才可能提示变动。空白、缺少资料不会被当成停课。附件、图片和校外工具不在读取范围内。**是否去上课请以老师原文为准。**
 
 学校 OAuth 需要先批准[英文说明中的四项额外只读权限](README.md#course-updates-on-your-calendar)，在本机 `.env` 加入 `CANVAS_COURSE_UPDATES=1`，重启并重新授权。原有授权不会自动扩权。作者本人已启用的 Quercus 开发测试连接默认检查这些栏目，受账号实际权限限制。
+
+## 把 Outlook 课程通知放进周计划
+
+这项功能在本分支的桌面版和源码版中可用。旧安装包可能还没有 Outlook 卡片。当前服务只监听本机的 `127.0.0.1:8765`。窄屏界面适合小窗口，手机不能直接访问电脑上的这个地址。不要把服务暴露到校园网或公网。
+
+### 先用一条通知试试
+
+在 **Settings → Outlook · Course mail → Paste a course email** 选择课程、班次和原始发送时间，只粘贴新通知，点 **Find items**。无需 Microsoft 应用、Quercus 或 AI。粘贴的内容都要人工核对。没有课表也能确认带日期的任务。只有能在有效课表中定位的课次才有标记。
+
+例如，2027 年 1 月 11 日上午 9 点收到「周四 TUT0101 改到 BA 1200，作业延期至周五 17:00」。选择多伦多校区的 ABC123，核对 1 月 14 日周四的班次和教室，给第 2 条建议补上作业名称。1 月 15 日 17:00 对应 22:00 UTC。周五的其他班次不受影响。
+
+### 连接自己的 Inbox
+
+1. 打开 **Settings → Outlook · Course mail → Connect Outlook**。仔细阅读权限说明。`Mail.Read` 允许读取本人邮箱。发件人、课程和时间过滤由 Nortivation 在本机执行。只有你点 **Continue with Microsoft** 才会打开微软登录页。
+2. 登录后点 **Manage sources**，选最近 1、7 或 30 天，默认 7 天。填写教师或助教的完整发件地址、课程和适用班次，点 **Confirm sources**。首次确认前不会读取信箱。需要招聘、科研或奖学金通知时，单独开启 **Include Opportunities**，指定来源，可用逗号分隔关键词。机会不会写入上课日历或自动申请。
+3. 确认 **Last successful sync** 时间已更新。应用运行、电脑唤醒时大约每 5 分钟检查一次。可手动 **Sync now** 或 **Pause**。暂停会保留到下次启动，点 **Resume** 后继续。第一次登录被学校限制时，联系管理员或改用粘贴。
+4. 点对应的课次标记，或在通知区进入 **Review**，按课程、类型、日期和状态筛选。核对原值、修改内容和短证据。原始邮件可用时点 **Open in Outlook**。标记不会改写课表。含糊的建议先 **Edit & confirm**。与 Quercus 时间冲突时选择保留学校截止时间或采用本地值。确认后只影响本机。
+5. 在 **Study plan → Study suggestions** 点 **Add to this week**。任务会出现在当前浏览周的 **My tasks** 和 **Focus timer**。跨周选择保留真实截止时间。点 × 只取消该周的选择，任务和计时历史仍在。忽略、恢复和撤销确认可在 **Review** 的详情中完成。
+
+### 发行方一次性配置
+
+1. 在 [Microsoft Entra 管理中心](https://entra.microsoft.com/) 的 **App registrations** 新建应用。默认选择任意组织目录中的工作或学校账号。只有同时注册支持个人 Microsoft 账号时，才打开个人账号选项。
+2. 在 **Authentication → Add a platform → Mobile and desktop applications** 添加 `http://localhost`。MSAL 使用临时端口、授权码和 PKCE。原有站点和其他登录回调仍使用 8765。
+3. 在 **API permissions** 删去默认的 `User.Read`，只保留 Microsoft Graph 委托权限 `Mail.Read`。由 MSAL 管理身份和离线范围。无需创建客户端密钥。学校可能限制用户同意，不能假定多大已批准。
+4. 复制 **Application (client) ID**。发行方构建时在环境中设置 `NORTIVATION_BUILD_OUTLOOK_CLIENT_ID`。若支持个人账号，再设 `NORTIVATION_BUILD_OUTLOOK_PERSONAL=1`。已预设的安装包可直接登录。
+5. 单机调试时把公开 ID 设为 `NORTIVATION_OUTLOOK_CLIENT_ID`，个人账号另设 `NORTIVATION_OUTLOOK_PERSONAL=1`。源码版读取项目 `.env`，安装版读取 `~/.nortivation/.env`。本机 ID 优先，显式留空会禁用预设。完全退出再启动生效。Outlook 与 Quercus 开发开关相互独立。
+
+### 隐私、恢复和断开
+
+- 仅对匹配的 Inbox 项读取正文，不下载附件、不改已读状态、不发信、不设置自动转发规则。邮件证据和本地采纳的私有信息默认不会进入 Gmail、Apple Mail、浏览器推送、自动 AI 分析或日历导出。原有 Quercus 通知仍可使用学校提供的标题和时间。
+- **Morning brief in Notifications** 在校园时间 07:00 到 13:00 前、一次完整同步后显示，每个账号每天最多一次。包括当天上课变化、未来 72 小时截止、待审核冲突和可选机会。应用关闭或休眠时无法实时通知。
+- **Mail summaries** 默认关闭。需要另行启用并连接 ChatGPT 套餐。点 **Summarize** 逐条预览脱敏片段，确认内容适合分享后再点 **Send excerpt to ChatGPT**。脱敏可能遗漏个人信息。草稿只能辅助核对。模型不可用时可继续本地处理。
+- 遇到限流时等到提示时间。分批同步中断会从已保存的页面继续。达到 5,000 条、游标反复失效或单封过大时，缩短日期范围并选 **Rebuild Inbox from this range**。换学期或时区后重新确认来源。修改过滤范围或重建会清理原有 Inbox 建议和证据。
+- macOS 使用钥匙串保护缓存密钥，Windows 使用 DPAPI。无法安全保存时仅在本次进程有效，重启后需重新连接。普通数据库仍有课程、短证据和任务，请保护个人目录与备份。未采纳材料默认保留 30 天。
+- **Privacy & access → Clear saved mail details** 清除含手动粘贴在内的建议和证据并暂停同步。**Disconnect** 停止本机访问，移除该账号的凭据、来源、游标和邮件证据，保留粘贴内容、已采纳任务和计时历史。若清理失败，解锁后点 **Retry cleanup**。如需在微软端撤销授权，学校账号前往 [My Apps](https://myapps.microsoft.com/) 管理该应用的权限，个人账号前往[应用和服务](https://account.live.com/consent/Manage)。组织统一授权需联系管理员。
+
+详见[数据流、离线示例与官方资料](docs/outlook.md)。
 
 ## 提醒和 Gmail
 

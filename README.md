@@ -18,7 +18,7 @@ Python and the runtime libraries are included. No Terminal, Git or VS Code is re
 
 On Mac, check **Apple menu → About This Mac** for the chip. These builds have no Apple Developer ID notarization or Windows publisher certificate. Your system may warn or block the app. Check the release and its SHA256SUMS.txt before installing. You can also use the source instructions below.
 
-1. Quit any previous Nortivation server, including the optional Mac login job, before switching versions. The app uses the same local profile as the original launcher. If you used a project-specific `.env`, review its settings and put your private copy in `~/.nortivation/.env` before opening the desktop app. Never distribute that file.
+1. Quit any previous Nortivation server, including the optional Mac login job, before switching versions. The app uses the same local profile as the original launcher. If you used a project-specific `.env`, review it and put only the settings you need in `~/.nortivation/.env` before opening the desktop app. Never distribute that file.
 2. Open **Nortivation**. It opens [your planner](http://127.0.0.1:8765) in the default browser. Choose **Upload PDF** or **Add task**. ChatGPT, Google and Canvas are optional. Open **AI planner** to see what to do next, even without a login.
 3. Minimize the control window to keep reminders on while the computer is awake. **Open planner** restores the page. **Quit** or closing the control window stops the local service. Closing the browser tab alone keeps it running.
 4. To uninstall, quit the app. Remove the Mac app from Applications or uninstall Nortivation in Windows Settings. Your local profile stays on your computer.
@@ -126,6 +126,14 @@ In **Settings → Quercus / Canvas**, check the last successful sync, course cou
 
 Open a synced task to see the submission state reported by Canvas. Missing data shows as **Unknown**. Use **Save estimate & priority** to customize local planning, then generate a study plan. Local estimates and check marks survive refreshes while the item remains in the same account. They never submit work to school. Check **Tasks → Done** for completed records.
 
+### Recover a personal Quercus development connection on a Mac
+
+Only the author testing their own account on `https://q.utoronto.ca` should enable this. Everyone else can use a school-approved OAuth connection or the private feed. See [security boundaries](SECURITY.md#quercus-developer-testing).
+
+1. Check **Settings → Quercus / Canvas → Running the…**. Only one server can use port 8765. Choose **Quit** in the desktop controller, stop a source server with Control+C, or run `python3 mac_background.py remove` in the old project if you installed its login job. Refreshing a browser tab leaves the server running.
+2. For persistent personal testing, put the single non-secret line `NORTIVATION_QUERCUS_DEV=1` in your own `~/.nortivation/.env` on the Mac. Keep the directory private and the file owner-only (mode 600). Leave tokens in Keychain. Review any explicit shell or project setting, including the legacy flag. A source launch with neither flag and the default profile can resume only the existing remembered account. New credentials need the explicitly enabled launch configuration.
+3. Reopen the installed app from Applications, confirm the running mode, and check **Last successful sync** advances. Unlock Keychain before **Sync now** if prompted. A temporary session ends at restart. Replace expired or rejected credentials in your original test setup. HTTP 403 needs a permissions check. For 429 or offline errors, wait for the retry. Prior tasks stay available. To opt out, remove both flags from all launch settings or explicitly set the flag to 0 and restart. Disconnecting removes cached Canvas tasks. Adopted course-mail tasks keep their local history.
+
 ## Course updates on your calendar
 
 1. Save the timetable for the current term with the correct dates, sections and alternating weeks. With an eligible Canvas API connection, open **Settings → Quercus / Canvas → Sync now**. This also requests a background check of course material. A calendar feed alone cannot supply these notes.
@@ -143,6 +151,19 @@ Local English rules look for dates, weekdays, week numbers and class labels such
 - `url:GET|/api/v1/courses/:course_id/modules`
 - `url:GET|/api/v1/courses/:course_id/modules/:module_id/items`
 - `url:GET|/api/v1/courses/:course_id/pages`
+
+## Outlook course mail
+
+In builds with **Settings → Outlook · Course mail**, choose **Paste a course email** for local review without a Microsoft registration, a school connection or AI. Enter the course, section and original sent time. Paste only the new text. Choose **Find items** and check each suggestion. A dated task can be reviewed before a timetable is available.
+
+For a configured desktop client, choose **Connect Outlook → Continue with Microsoft**. Read the permission screen first. Delegated `Mail.Read` covers your mailbox. Nortivation applies filters locally. In **Manage sources**, confirm exact sender addresses, courses, optional sections and the last 1, 7 or 30 days of Inbox items. The default is seven days. Optionally add separate **Opportunities** senders and keywords. School consent policies apply. See the [publisher setup and connection guide](docs/outlook.md).
+
+- Check the last successful sync in Settings. The app polls about every five minutes while open and awake. **Pause** persists across restarts. **Resume** catches up. The optional morning brief appears in Notifications once per account during the campus morning window after a successful check.
+- Open a dated class badge or use **Notifications → Review** to compare short evidence and any conflicting dates. The original timetable stays intact. **Open in Outlook** uses a validated Microsoft link when available.
+- Below **Study plan**, choose **Add to this week** in **Study suggestions**. Only selected work enters **My tasks** and the weekly focus pickers. The × removes that week's selection and preserves the task, deadline and timer history. For conflicting Quercus deadlines, choose the source explicitly.
+- **Privacy & access** lets you clear saved details, disconnect or opt in to a one-item ChatGPT summary with a masked preview and separate confirmation. No automatic forwarding or mailbox changes. Keep your profile and backups private. See [Outlook data handling](SECURITY.md#outlook-course-mail).
+
+Use the desktop or source app on the computer running the planner. Its loopback address is local to that computer. A narrow browser view does not give a phone access to the service.
 
 ## How alerts work
 
@@ -231,6 +252,9 @@ Tests use a synthetic PDF, a temporary database and mock integrations. No live a
 | `nortivation/store.py` | SQLite transactions, sync reconciliation and notification queue |
 | `nortivation/updates.py` | Course material sync and local timetable matching |
 | `nortivation/connections.py` | Canvas, Gmail and iCalendar adapters |
+| `nortivation/startup.py` and `retry.py` | Launch-specific settings and server retry deadlines |
+| `nortivation/outlook.py` and `mail_*.py` | Local review, MSAL, protected storage, Graph delta, extraction and opt-in summaries |
+| `nortivation/tasks.py` | Transactional task edits and weekly choices |
 | `nortivation/planner.py` | Local scheduling, numbered prompts and optional Codex invocation |
 | `nortivation/web/` | Browser interface, icons, vector illustration and self-hosted font |
 
@@ -246,7 +270,7 @@ On an **Intel Mac** building from source, install the Xcode Command Line Tools, 
 OPENSSL_DIR="$(brew --prefix openssl@3)" OPENSSL_STATIC=1 python -m pip install --no-cache-dir --no-binary cryptography cryptography
 ```
 
-For all platforms run these commands from the project root.
+For a configured Outlook build, set the [public application settings](docs/outlook.md#select-the-registration-for-a-build-or-one-computer) in the build environment. The default build offers local paste and a setup guide. Run these commands from the project root on a disposable machine.
 
 ```sh
 python -m pip install -r desktop/requirements.txt

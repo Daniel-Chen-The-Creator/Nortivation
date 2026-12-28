@@ -10,10 +10,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from dotenv import load_dotenv
+from .startup import load_settings
 
 ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(ROOT / ".env", interpolate=False)
+DEV_SWITCH = load_settings(ROOT)
 
 
 def data_home():
@@ -52,6 +52,75 @@ def fresh():
     )
 
 
+class Snapshot(dict):
+    """Load the independent mail workspace only when a transaction needs it."""
+
+    def __init__(self, data, connection):
+        super().__init__(data)
+        self.connection = connection
+        self._mail = None
+
+    @property
+    def outlook(self):
+        if self._mail is None:
+            self.connection.execute(
+                "CREATE TABLE IF NOT EXISTS outlook_workspace "
+                "(id INTEGER PRIMARY KEY, data TEXT NOT NULL)"
+            )
+            row = self.connection.execute(
+                "SELECT data FROM outlook_workspace WHERE id=1"
+            ).fetchone()
+            self._before = row[0] if row else "{}"
+            self._mail = json.loads(self._before)
+        return self._mail
+
+    def flush_mail(self):
+        if self._mail is None:
+            return False
+        data = json.dumps(self._mail, separators=(",", ":"))
+        if data == self._before:
+            return False
+        self.connection.execute(
+            "INSERT OR REPLACE INTO outlook_workspace VALUES(1,?)", (data,)
+        )
+        return True
+
+
+def outlook_guard():
+    """Read committed connection and timetable state before a Graph request.
+
+    The two rows belong to a single SQLite snapshot. Do not reserve a write
+    lock or reserialize the task list and mail evidence for each message.
+    """
+    con = sqlite3.connect(HOME / "planner.sqlite3", timeout=10)
+    tables = " FROM planner p JOIN outlook_workspace m ON p.id=m.id WHERE p.id=1"
+    try:
+        try:
+            plan, box = con.execute(
+                "SELECT json_extract(p.data,'$.term','$.zone'),"
+                "json_extract(m.data,'$.connection','$.generation','$.paused','$.rules')"
+                + tables
+            ).fetchone()
+        except sqlite3.OperationalError as exc:
+            if "no such function: json_extract" not in str(exc):
+                raise
+            # System Python may still use a SQLite build without JSON1.
+            plan, box = con.execute("SELECT p.data,m.data" + tables).fetchone()
+            return json.loads(plan), json.loads(box)
+    finally:
+        con.close()
+    return (
+        dict(zip(("term", "zone"), json.loads(plan), strict=True)),
+        dict(
+            zip(
+                ("connection", "generation", "paused", "rules"),
+                json.loads(box),
+                strict=True,
+            )
+        ),
+    )
+
+
 @contextmanager
 def db():
     con = sqlite3.connect(HOME / "planner.sqlite3", timeout=10)
@@ -61,7 +130,7 @@ def db():
         )
         con.execute("BEGIN IMMEDIATE")
         row = con.execute("SELECT data FROM planner WHERE id=1").fetchone()
-        s = json.loads(row[0]) if row else fresh()
+        s = Snapshot(json.loads(row[0]) if row else fresh(), con)
         old = json.dumps(s)
         for item in s["alerts"] + s["pending"]:
             if (
@@ -76,7 +145,7 @@ def db():
         a = focus["active"]
         if a and a["task"] and s["tasks"].get(a["task"], {}).get("done", True):
             stop_interval(focus, finish=True)
-        if old != json.dumps(s):
+        if s.flush_mail() or old != json.dumps(s):
             s["revision"] += 1
             con.execute("INSERT OR REPLACE INTO planner VALUES(1,?)", (json.dumps(s),))
         con.commit()
@@ -101,8 +170,22 @@ def notify(s, t, kind, now):
     )
     s["alerts"].insert(0, a)
     del s["alerts"][150:]
-    if "gmail" in s["auth"] or "apple" in s["auth"]:
+    if t.get("privateStudy"):
+        a["localOnly"] = True
+    elif "gmail" in s["auth"] or "apple" in s["auth"]:
         s["pending"].append(a)
+
+
+def school_notice(task):
+    """Existing school alerts use Canvas facts, even with a private local override."""
+    if task.get("source") == "Canvas" and task.get("mailPicked"):
+        return dict(
+            task,
+            due=task.get("canvasDue", task["due"]),
+            title=task.get("canvasTitle", task["title"]),
+            privateStudy=False,
+        )
+    return task
 
 
 def reconcile(s, rows, source, now):
@@ -113,6 +196,7 @@ def reconcile(s, rows, source, now):
     here = datetime.fromtimestamp(now, ZoneInfo(s["zone"])).date()
     week = (here - timedelta(days=here.weekday())).isoformat()
     keep = {k: v for k, v in old.items() if v["source"] == "local"}
+    changes = []
     for t in rows:
         prior = old.get(t["id"]) if not first else None
         t["checked"] = bool(prior and prior["checked"])
@@ -120,17 +204,40 @@ def reconcile(s, rows, source, now):
         if t["source"] == "Canvas" and not t["due"]:
             t["week"] = (prior or {}).get("week", week) if t["done"] else week
         if prior:
-            for field in ("estimatedHours", "priority", "weight", "weekPicks"):
+            for field in (
+                "estimatedHours",
+                "priority",
+                "weight",
+                "weekPicks",
+                "mailPicked",
+                "localTitle",
+                "block",
+            ):
                 if field in prior:
                     t[field] = prior[field]
+            if prior.get("mailPicked"):
+                if "canvasDue" in prior:
+                    t["canvasDue"], t["due"] = t["due"], prior["due"]
+                    t["privateStudy"] = True
+                if prior.get("localTitle"):
+                    t.update(
+                        canvasTitle=t["title"],
+                        title=prior["localTitle"],
+                        privateStudy=True,
+                    )
         keep[t["id"]] = t
         if t["done"] or first:
             continue
-        if not prior:
-            notify(s, t, "New item", now)
-        elif prior["due"] != t["due"]:
-            notify(s, t, "Deadline changed", now)
+        changes.append((t, prior))
     s.update(tasks=keep, lastSync=now, error="", baseline=source)
+    from .mail_store import reconcile_picks
+
+    reconcile_picks(s, old, first)
+    for t, prior in changes:
+        if not prior and not t.get("mailPicked"):
+            notify(s, t, "New item", now)
+        elif prior and school_notice(prior)["due"] != school_notice(t)["due"]:
+            notify(s, school_notice(t), "Deadline changed", now)
     reminders(s, now)
 
 
@@ -164,9 +271,12 @@ def reminders(s, now=None):
     if notice:
         notify(s, *notice, now)
     for t in s["tasks"].values():
-        if t["done"] or not t["due"]:
+        if t["done"]:
             continue
-        if 0 < t["due"] - now <= 72 * 3600:
+        source = school_notice(t)
+        if source["due"] and 0 < source["due"] - now <= 72 * 3600:
+            notify(s, source, "Due within 72 hours", now)
+        elif t["due"] and 0 < t["due"] - now <= 72 * 3600:
             notify(s, t, "Due within 72 hours", now)
 
     # Drop stale, completed and superseded mail before sending or retrying.
@@ -182,6 +292,8 @@ def reminders(s, now=None):
         }
 
     def active(a):
+        if a.get("localOnly"):
+            return False
         if a.get("report"):
             settings = s.get("coachSettings", {})
             return (
@@ -193,9 +305,10 @@ def reminders(s, now=None):
             return a["courseNotice"] in visible and now - a["at"] < 86400
         if a["task"] == "quercus-access":
             return notice and a["due"] == notice[0]["due"] and a["kind"] == notice[1]
-        t = s["tasks"].get(a["task"])
+        t = school_notice(s["tasks"].get(a["task"], {}))
         return (
             t
+            and not t.get("privateStudy")
             and not t["done"]
             and t["due"] == a["due"]
             and (not t["due"] or t["due"] > now)
