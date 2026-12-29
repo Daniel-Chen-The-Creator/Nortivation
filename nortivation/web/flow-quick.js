@@ -12,6 +12,8 @@ export function quickSetup(
   let choice,
     job,
     poll,
+    switching = false,
+    local = folder,
     ended = false;
   const close = (id) => api("close", { id }).catch(() => {});
   function dispose() {
@@ -26,6 +28,46 @@ export function quickSetup(
   function finish() {
     dispose();
     back();
+  }
+  function update(next) {
+    if (ended) return;
+    local = next;
+    const status = get("quickLocal");
+    if (!status || !job) return;
+    let message;
+    if (!local || local.version !== job.version)
+      message = t("Checking the local folder…", "正在核对本机文件夹…");
+    else if (local.paused)
+      message = t(
+        "Local checks are paused. Resume in Settings when ready.",
+        "本机检查已暂停。准备好后请回到设置恢复。",
+      );
+    else if (local.issue || local.unreadable)
+      message = t(
+        "Check that OneDrive files are available on this computer.",
+        "请确认 OneDrive 文件可以在本机打开。",
+      );
+    else if (local.files)
+      message = t(
+        `${local.files} .eml ${local.files === 1 ? "file" : "files"} on this computer. See Notifications → Review for suggestions.`,
+        `本机已发现 ${local.files} 个 .eml 文件。可在 Notifications → Review 核对建议。`,
+      );
+    else
+      message = t(
+        "Waiting for the first .eml file on this computer. No further setup here.",
+        "本机在等待第一封邮件，无需再次设置。",
+      );
+    if (status.textContent !== message) status.textContent = message;
+    status.classList.toggle(
+      "hasFiles",
+      !!(
+        local?.version === job.version &&
+        local.files &&
+        !local.paused &&
+        !local.issue &&
+        !local.unreadable
+      ),
+    );
   }
   function show(body) {
     root.lang = zh ? "zh-Hans" : "en";
@@ -109,11 +151,11 @@ export function quickSetup(
         <fieldset class="quickScope">
           <legend>${t("Which new emails should be saved?", "要保存哪些新邮件？")}</legend>
           <label><input type="radio" name="scope" value="all">${t("All new Inbox mail without attachments", "收件箱中所有无附件的新邮件")}</label>
-          <label><input type="radio" name="scope" value="selected">${t("Only mail from specific senders", "仅指定发件人的无附件新邮件")}</label>
+          <label><input type="radio" name="scope" value="selected">${t("Only attachment-free mail from selected senders", "仅指定发件人的无附件新邮件")}</label>
           <textarea hidden id="quickSenders" rows="2" spellcheck="false" aria-label="${t("Sender addresses", "发件人邮箱")}" placeholder="${t("One email address per line", "每行填写一个邮箱地址")}"></textarea>
         </fieldset>
         <p class="quickWarning" id="allNotice" hidden>${t("Includes private mail. Use an unshared folder and follow school policy.", "也会保存私人邮件。请使用未共享目录，并遵守学校规定。")}</p>
-        <p class="quickNote">${t("We’ll upload the setup file to Microsoft in a separate Edge or Chrome window. You sign in and confirm the import. OneDrive saves full messages.", "程序会在独立的 Edge 或 Chrome 窗口把配置上传给微软。你登录学校账号并确认导入后，OneDrive 会保存邮件原件。")}</p>
+        <p class="quickNote">${t("Sign in and confirm in the new Edge or Chrome window. We’ll upload your settings to Microsoft. OneDrive will save full messages.", "在新开的 Edge 或 Chrome 窗口登录并确认。助手会把设置上传给微软，OneDrive 将保存邮件原件。")}</p>
         <small>${
           folder.enabled
             ? folder.paused
@@ -232,16 +274,21 @@ export function quickSetup(
   }
   async function check() {
     if (!visible()) return dispose();
+    if (switching) return;
     try {
       const current = await api("status", { id: job.id });
       if (!visible()) return dispose();
+      if (switching) return;
       if (job.status !== current.status || job.active !== current.active) {
         Object.assign(job, current);
         progress();
+        if (["review", "handedOff"].includes(job.status))
+          refresh(false).catch(() => {});
       }
       if (job.active) poll = setTimeout(check, 1200);
     } catch {
       if (!visible()) return dispose();
+      if (switching) return;
       // Never suggest a second upload while a previous one may be in progress.
       job.status = "interrupted";
       progress();
@@ -306,24 +353,32 @@ export function quickSetup(
           : ""
       }
       ${
-        !stopped && state !== "handedOff"
+        state === "review" || fallback
           ? `<ol class="quickSteps">
-        <li>${t("Choose <b>Create as new</b>. Use the same school account for <b>Office 365 Outlook</b> and <b>OneDrive for Business</b>.", "选择 <b>Create as new</b>。用同一学校账号连接 <b>Office 365 Outlook</b> 和 <b>OneDrive for Business</b>。")}</li>
-        <li>${t("Select <b>Import</b> and check that the flow is on. Only import once.", "点击 <b>Import</b>，确认流程已开启。只导入一次即可。")}</li></ol>`
+        <li>${t("If asked, choose the same school account for <b>Office 365 Outlook</b> and <b>OneDrive for Business</b>. Save each connection.", "如有提示，请为 <b>Office 365 Outlook</b> 和 <b>OneDrive for Business</b> 选择同一学校账号，分别点 <b>Save</b>。")}</li>
+        <li>${t("Use <b>Create as new</b>. Select <b>Import</b> once and check that the flow is on.", "保留 <b>Create as new</b>（新建），点一次 <b>Import</b>（导入），确认流程已开启。")}</li></ol>
+        <details><summary>${t("Import unavailable?", "无法点击 Import？")}</summary><p>${t("Check both connections under Related Resources. Your school must allow package imports and both connectors. If school policy blocks them, ask IT.", "检查 Related Resources 中的两项连接是否都已保存。学校需要允许导入和使用这两项连接，若被限制请联系学校 IT。")}</p></details>`
           : ""
       }
-      <p class="quickNote">${folder.paused ? t("Resume local folder checks in Settings when ready.", "准备好后，请回到设置恢复本机同步。") : t("Once files arrive, check Notifications → Review for suggestions. No extra setup in Nortivation.", "邮件同步到本机后，到 Notifications → Review 核对建议，无需再次设置。")}</p>
+      ${!stopped && (sent || fallback) ? '<p class="quickNote" id="quickLocal" role="status"></p>' : ""}
       ${job.active ? `<small>${t("Keep this dialog open. Closing it or reaching 15 minutes ends the helper window. Only Power Automate can stop a cloud flow.", "请保留此窗口。关闭它或满 15 分钟会结束辅助窗口。要停止云端保存，请在 Power Automate 关闭流程。")}</small>` : ""}
       <button id="quickBack" type="button" class="outline">${job.active ? t("Close helper and return", "关闭助手并返回") : t("Back to settings", "返回设置")}</button>
       ${["signin", "navigate"].includes(state) ? `<button type="button" id="quickManual" class="text">${t("Having trouble? Switch to manual upload", "遇到问题？改为手动上传")}</button>` : ""}`);
+    update(local);
     if (get("quickSave")) get("quickSave").onclick = save;
     if (get("quickManual"))
       get("quickManual").onclick = async () => {
+        if (switching) return;
+        switching = true;
         clearTimeout(poll);
         get("quickManual").disabled = true;
         const result = await close(job.id);
         if (!visible()) return dispose();
-        if (!result) return check();
+        if (!result) {
+          switching = false;
+          get("quickManual").disabled = false;
+          return check();
+        }
         job.status = "manual";
         job.active = false;
         progress();
@@ -331,7 +386,7 @@ export function quickSetup(
   }
   window.addEventListener("pagehide", dispose, { once: true });
   pick();
-  return dispose;
+  return { dispose, update };
 }
 
 function validAddress(a) {

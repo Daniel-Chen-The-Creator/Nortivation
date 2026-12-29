@@ -320,6 +320,18 @@
 #quickSetup [hidden] {
   display: none;
 }
+#quickSetup p {
+  margin: 0;
+}
+#quickSetup #quickLocal {
+  padding: 10px 12px;
+  background: #f4f6fa;
+  border-radius: 10px;
+}
+#quickSetup #quickLocal.hasFiles {
+  color: #196655;
+  background: #eaf6f3;
+}
 #quickSetup .text {
   min-height: 32px;
   white-space: normal;

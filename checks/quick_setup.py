@@ -151,10 +151,8 @@ def run_case(page, home, root, mode):
     expect(setup.locator(".quickStage")).to_contain_text("确认导入", timeout=8000)
     expect(setup.locator("#quickSave")).to_have_count(0)
     assert not (home / "helper-closed").exists()
+    expect(setup.locator("#quickLocal")).to_contain_text("等待第一封邮件")
     capture(page, "quick-review")
-    setup.locator("#quickBack").click()
-    until(page, (home / "helper-closed").exists)
-    expect(panel).to_contain_text("Waiting for .eml files")
     assert not snapshot()["items"]
     assert result["id"] not in page.content()
     # Simulate delivery by the sync client. The source stays intact.
@@ -166,7 +164,16 @@ def run_case(page, home, root, mode):
     file = root / "example.eml"
     file.write_bytes(message.as_bytes())
     os.utime(file, (time.time() - 60,) * 2)
-    panel.locator("[data-act=mail-folder-sync]").click()
+    api(
+        page, "outlook/folder/control", {"version": result["version"], "action": "sync"}
+    )
+    until(page, lambda: len(snapshot()["items"]) == 1)
+    page.evaluate('document.dispatchEvent(new Event("visibilitychange"))')
+    expect(setup.locator("#quickLocal")).to_contain_text("本机已发现 1 个 .eml")
+    expect(setup.locator(".quickStage")).to_contain_text("确认导入")
+    capture(page, "quick-local")
+    setup.locator("#quickBack").click()
+    until(page, (home / "helper-closed").exists)
     expect(panel).to_contain_text("1 with suggestions", timeout=12000)
     assert file.read_bytes() == message.as_bytes() and len(snapshot()["items"]) == 1
     capture(page, "quick-incoming")

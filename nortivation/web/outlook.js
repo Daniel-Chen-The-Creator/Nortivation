@@ -59,6 +59,7 @@ export function createOutlook({
     const changed = JSON.stringify(next) !== JSON.stringify(data);
     const previous = data;
     data = next || { items: [], review: 0, unavailable: true };
+    quickDialog?.update(data.folder);
     if (changed) {
       if (
         previous.folder?.version !== data.folder?.version &&
@@ -192,7 +193,8 @@ export function createOutlook({
         !data.sourcesChanged)
     ) {
       monitor = setTimeout(async () => {
-        if (!dialog.open || !dialog.querySelector("#outlookCard")) return;
+        if (!dialog.open || !dialog.querySelector("#outlookCard, #quickLocal"))
+          return;
         try {
           await refresh(false);
         } catch {
@@ -266,15 +268,15 @@ export function createOutlook({
     retry: "Folder check interrupted. We’ll retry automatically.",
   };
   let flowLanguage = navigator.language || "en";
-  let closeQuick;
+  let quickDialog;
   function startQuick() {
     if (!data.folder) return;
-    closeQuick?.();
+    quickDialog?.dispose();
     modal(
       "Outlook → OneDrive",
       '<section id="quickSetup" class="mailUI"></section>',
     );
-    closeQuick = quickSetup(dialog.querySelector("#quickSetup"), {
+    quickDialog = quickSetup(dialog.querySelector("#quickSetup"), {
       folder: data.folder,
       language: flowLanguage,
       onLanguage(lang) {
@@ -1075,8 +1077,8 @@ export function createOutlook({
     }
   }
   function cleanup() {
-    closeQuick?.();
-    closeQuick = null;
+    quickDialog?.dispose();
+    quickDialog = null;
     request++;
     pendingExcerpt = null;
     clearTimeout(monitor);
