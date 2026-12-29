@@ -3,11 +3,12 @@
 import json
 import os
 import queue
+import sys
 import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from test_mail_eml import TEACHER, export
 from test_mail_extract import TWO, epoch
@@ -210,6 +211,25 @@ class FolderAPI(MailCase):
 
 
 class NativeDialog(unittest.TestCase):
+    def test_native_dialog_suggests_a_drive_without_committing_to_it(self):
+        native = Mock()
+        native.filedialog.askdirectory.return_value = ""
+        window = Mock()
+        window.state.return_value = "withdrawn"
+        with (
+            patch.dict(sys.modules, {"tkinter": native}),
+            patch("nortivation.flow_setup.picker_start", return_value="/school"),
+        ):
+            self.assertEqual(mail_picker.prompt(window), "")
+            options = native.filedialog.askdirectory.call_args.kwargs
+            self.assertEqual(options["initialdir"], "/school")
+            self.assertFalse(options["mustexist"])
+            window.withdraw.assert_called_once()
+            self.assertEqual(mail_picker.prompt(window, ""), "")
+            self.assertNotIn(
+                "initialdir", native.filedialog.askdirectory.call_args.kwargs
+            )
+
     def test_native_request_runs_only_on_controller_thread(self):
         current = threading.current_thread()
 

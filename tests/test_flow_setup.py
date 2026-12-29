@@ -2,6 +2,7 @@
 
 import json
 import sys
+import tempfile
 import unittest
 from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -15,6 +16,36 @@ BUNDLES = Path(__file__).resolve().parents[1] / "integrations" / "power-automate
 
 
 class CloudFolder(unittest.TestCase):
+    def test_dialog_starts_only_at_a_single_known_school_drive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            base = home / "Library/CloudStorage"
+            drive = base / "OneDrive-School"
+            second = base / "OneDrive-Other"
+            (base / "OneDrive-Personal").mkdir(parents=True)
+            (base / "Other").mkdir()
+            with (
+                patch.object(setup, "sys", SimpleNamespace(platform="darwin")),
+                patch.object(setup.Path, "home", return_value=home),
+            ):
+                self.assertEqual(setup.picker_start(), "")
+                drive.mkdir()
+                self.assertEqual(setup.picker_start(), str(drive))
+                second.mkdir()
+                self.assertEqual(setup.picker_start(), "")
+            with (
+                patch.object(setup, "sys", SimpleNamespace(platform="win32")),
+                patch.object(setup, "windows_roots") as roots,
+            ):
+                roots.return_value = [(drive, True), (drive, True), (second, False)]
+                self.assertEqual(setup.picker_start(), str(drive))
+                roots.return_value = [(drive, True), (second, True)]
+                self.assertEqual(setup.picker_start(), "")
+                roots.return_value = [(drive, True), (drive, False)]
+                self.assertEqual(setup.picker_start(), "")
+                roots.side_effect = PermissionError
+                self.assertEqual(setup.picker_start(), "")
+
     def test_windows_business_roots_and_localized_names(self):
         root = PureWindowsPath(r"C:\Users\private-account\OneDrive - School")
         other = PureWindowsPath(r"D:\OneDrive - Campus")

@@ -94,6 +94,36 @@ def roots(path):
                 yield base / parts[0], label not in {"", "personal", "个人", "個人"}
 
 
+def picker_start():
+    """Start at a single school drive when possible. Never choose it for the user."""
+    try:
+        if sys.platform == "darwin":
+            provider = Path.home() / "Library" / "CloudStorage"
+            candidates = (
+                item for child in provider.glob("OneDrive*") for item in roots(child)
+            )
+        elif sys.platform == "win32":
+            candidates = windows_roots()
+        else:
+            return ""
+        known = set(candidates)
+        school = {path for path, business in known if business}
+        if len(school) == 1:
+            start = school.pop()
+            if (
+                (start, False) not in known
+                and start.is_absolute()
+                and start.name
+                and not start.drive.startswith("\\\\")
+                and not start.is_symlink()
+                and start.is_dir()
+            ):
+                return str(start)
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
 def suggest(path):
     """Return only the cloud-relative name. Unknown layouts require manual input."""
     matches = set()

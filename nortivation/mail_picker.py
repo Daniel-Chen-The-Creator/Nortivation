@@ -15,9 +15,13 @@ class Unavailable(Exception):
     pass
 
 
-def prompt(root):
+def prompt(root, initial=None):
     from tkinter import filedialog
 
+    if initial is None:
+        from .flow_setup import picker_start
+
+        initial = picker_start()
     previous = root.state()
     try:
         root.deiconify()
@@ -26,8 +30,11 @@ def prompt(root):
         root.update_idletasks()
         return filedialog.askdirectory(
             parent=root,
-            title="Choose the OneDrive folder for course email (.eml)",
-            mustexist=True,
+            title="Choose or create a private OneDrive folder for course email",
+            # Let the user create a dedicated folder in the native dialog.
+            # The service still requires an existing directory after selection.
+            mustexist=False,
+            **({"initialdir": initial} if initial else {}),
         )
     finally:
         root.attributes("-topmost", False)
@@ -67,9 +74,11 @@ def choose():
         if sys.platform not in ("darwin", "win32") and not os.getenv("DISPLAY"):
             raise Unavailable
         try:
+            from .flow_setup import picker_start
+
             result = subprocess.run(
                 [sys.executable, "-I", "-S", os.path.abspath(__file__)],
-                stdin=subprocess.DEVNULL,
+                input=os.fsencode(picker_start()),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 timeout=240,
@@ -88,5 +97,6 @@ if __name__ == "__main__":
     window = Tk()
     window.title("Nortivation")
     window.withdraw()
-    sys.stdout.buffer.write(os.fsencode(prompt(window) or ""))
+    initial = os.fsdecode(sys.stdin.buffer.read())
+    sys.stdout.buffer.write(os.fsencode(prompt(window, initial) or ""))
     window.destroy()
