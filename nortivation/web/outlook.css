@@ -291,3 +291,18 @@
 #mailDaily .mailRow:first-of-type {
   margin-top: 10px;
 }
+.flowEntry {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: 3px;
+}
+.flowEntry .text {
+  padding: 5px 7px;
+  min-height: 34px;
+}
+.flowEntry [data-act="mail-folder-guide-zh"] {
+  font-size: 12px;
+  font-weight: 550;
+}

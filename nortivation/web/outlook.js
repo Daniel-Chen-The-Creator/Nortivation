@@ -1,3 +1,5 @@
+import { mountPowerAutomate } from "./power-automate.js";
+
 // Evidence is requested for one detail view at a time. Never persist it in the browser.
 export function createOutlook({
   api,
@@ -260,14 +262,15 @@ export function createOutlook({
       "Folder unavailable. Check OneDrive or choose its new location. We’ll retry automatically.",
     retry: "Folder check interrupted. We’ll retry automatically.",
   };
+  let flowLanguage = navigator.language || "en";
   function folderPanel() {
     const f = data.folder;
     if (!f) return "";
-    const guide = btn("folder-guide", "Set up Power Automate", "text");
+    const guide = `<div class="flowEntry">${btn("folder-guide", "Set up Power Automate", "text")}${btn("folder-guide-zh", "中文配置", "text")}</div>`;
     const heading = `<div class="row mailFolderTitle">${icon("folder")}<b>OneDrive folder</b></div>`;
     if (!f.enabled)
       return `<div class="mailFolder">${heading}
-        <p>Import course mail from a synced folder without signing in to Outlook here. Use Power Automate to save new mail as .eml files, or drop in an export yourself.</p>
+        <p>Download a Power Automate template to save new Outlook mail, or add .eml files to a private synced folder.</p>
         <div class="row wrap">${btn("folder-pick", "Choose OneDrive folder", data.configured ? "outline" : "primary", f.version)}${guide}</div>
       </div>`;
     const c = f.counts;
@@ -382,22 +385,32 @@ export function createOutlook({
       <div class="row wrap">${!data.folder?.enabled ? btn("folder-pick", "Choose OneDrive folder", "outline", data.folder?.version || "") : ""}${btn("paste", "Paste a course email", "primary")}${btn("card", "Back", "text")}</div></div>`,
     );
   }
-  function folderGuide() {
-    modal(
-      "Save Outlook mail to OneDrive",
-      `<div class="mailUI mailStack mailGuide">
-      <p>Set this up once with your school account if permitted. The flow saves complete emails, including attachments. Use only a private school folder and approved course messages.</p>
-      <ol>
-        <li>Create <b>Nortivation-Inbox</b> in your school OneDrive. Sync it to this computer and choose <b>Always keep on this device</b>.</li>
-        <li>In ${link("https://make.powerautomate.com/", "Power Automate")}, create an <b>Automated cloud flow</b>. Pick <b>Office 365 Outlook → When a new email arrives (V3)</b>. Select the folder that receives new mail. Under <b>From</b>, enter exact instructor addresses separated by semicolons.</li>
-        <li>To skip attachments, add a <b>Condition</b> and continue only when <b>Has Attachments</b> is false. Add <b>Office 365 Outlook → Export email (V2)</b>. Set <b>Message Id</b> to the trigger’s <b>Message Id</b>.</li>
-        <li>Add <b>OneDrive for Business → Create file</b>. Choose the new folder. Use the expression <code>concat(guid(), '.eml')</code> for <b>File Name</b>. For <b>File Content</b> select the binary <b>Body</b> from <b>Export email (V2)</b>.</li>
-        <li>Save and test with a non-sensitive message. Check that an .eml file arrives locally, then select that folder in Nortivation.</li>
-      </ol>
-      <p class="mailFacts">If school policy blocks the flow, you can import permitted .eml downloads manually or paste just the course notice.</p>
-      <div class="row wrap">${!data.folder?.enabled ? btn("folder-pick", "Choose OneDrive folder", "primary", data.folder?.version || "") : ""}${btn("card", "Back to settings", "text")}</div>
-      </div>`,
-    );
+  async function folderGuide(language) {
+    const panel = dialog.querySelector(".settings");
+    const kit = await call("power-automate");
+    if (!dialog.open || !panel?.isConnected) return;
+    modal("Power Automate", '<div id="flowSetup"></div>', true);
+    const folder = data.folder;
+    mountPowerAutomate(dialog.querySelector("#flowSetup"), kit, {
+      language,
+      connected: folder?.enabled,
+      onLanguage(lang) {
+        flowLanguage = lang;
+      },
+      controls(zh) {
+        const choose = zh ? "选择 OneDrive 文件夹" : "Choose OneDrive folder";
+        const manage = zh ? "管理文件夹" : "Manage folder";
+        const folderButton = folder
+          ? btn(
+              folder.enabled ? "folder-manage" : "folder-pick",
+              folder.enabled ? manage : choose,
+              "outline",
+              folder.version,
+            )
+          : "";
+        return `<div class="row wrap">${folderButton}${btn("card", zh ? "返回设置" : "Back to settings", "text")}</div>`;
+      },
+    });
   }
   function sectionList() {
     const sections = [
@@ -467,7 +480,8 @@ export function createOutlook({
     }
   }
   async function folderAction(action, version, el) {
-    if (action === "guide") return folderGuide();
+    if (action === "guide") return folderGuide(flowLanguage);
+    if (action === "guide-zh") return folderGuide("zh-Hans");
     if (action === "pick") return pickFolder(version);
     if (action === "change") return pickFolder(version, el.form);
     if (action === "manage") {
@@ -475,7 +489,7 @@ export function createOutlook({
       if (
         dialog.open &&
         data.folder?.version === version &&
-        dialog.querySelector("#outlookCard")
+        dialog.querySelector("#outlookCard, #flowSetup")
       )
         folderEditor(version, rules);
       return;
@@ -1027,7 +1041,7 @@ export function createOutlook({
     dialog.querySelector(".mailBrief")?.remove();
     if (
       dialog.querySelector(
-        ".mailStack, #mailPaste, #mailSources, #mailFolder, #outlookCard",
+        ".mailStack, #mailPaste, #mailSources, #mailFolder, #outlookCard, #flowSetup",
       )
     ) {
       dialog.querySelector(".dialogBody")?.replaceChildren();

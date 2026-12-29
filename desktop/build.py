@@ -203,6 +203,8 @@ def freeze():
                 "coach.css",
                 "outlook.js",
                 "outlook.css",
+                "power-automate.js",
+                "power-automate.css",
                 "inter.woff2",
                 "Inter-LICENSE.txt",
                 "mark.svg",

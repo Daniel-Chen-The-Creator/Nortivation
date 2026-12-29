@@ -193,6 +193,8 @@ def check(path, home):
             "/coach.css",
             "/outlook.js",
             "/outlook.css",
+            "/power-automate.js",
+            "/power-automate.css",
             "/mark.svg",
             "/inter.woff2",
             "/ridge.svg",

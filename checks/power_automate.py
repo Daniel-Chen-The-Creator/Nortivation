@@ -27,6 +27,9 @@ def check(page):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.route("**/*", lambda route: route.abort())
     page.set_content((ROOT / "Nortivation-Power-Automate.html").read_text("utf-8"))
+    assert page.locator("#flowSetup").get_attribute("lang") == "zh-Hans"
+    assert page.locator("#save").inner_text().strip() == "下载流程 ZIP"
+    assert not page.locator("#offline").count()
     folder = page.locator("#folder")
     senders = page.locator("#senders")
     save = page.locator("#save")
@@ -69,6 +72,10 @@ def check(page):
         assert folder.get_attribute("aria-invalid") == "true", bad
     assert not downloads
     folder.fill("/课程/2027 春季")
+    page.locator('[data-lang="en"]').click()
+    assert "Download flow ZIP" in save.inner_text()
+    assert "student+class@" in senders.input_value()
+    assert folder.input_value() == "/课程/2027 春季"
 
     for all_senders in (False, True, False):
         page.locator("#all" if all_senders else "#some").check()
@@ -94,14 +101,20 @@ def check(page):
             )
         assert source == custom
 
-    page.locator("summary").click()
-    with page.expect_download(timeout=5000) as event:
-        page.locator("#solution").click()
-    solution = ROOT / f"{BASE}-Solution.zip"
-    assert event.value.suggested_filename == solution.name
-    assert event.value.path().read_bytes() == solution.read_bytes()
+    page.locator("#alternatives summary").click()
+    for selector, suffix in (("#standard", ""), ("#solution", "-Solution")):
+        with page.expect_download(timeout=5000) as event:
+            page.locator(selector).click()
+        package = ROOT / f"{BASE}{suffix}.zip"
+        assert event.value.suggested_filename == package.name
+        assert event.value.path().read_bytes() == package.read_bytes()
+    page.locator("#manual summary").click()
+    page.locator('[data-lang="zh-Hans"]').click()
+    assert page.locator("#alternatives").evaluate("d=>d.open")
+    assert page.locator("#manual").evaluate("d=>d.open")
+    assert page.locator("#manual code").inner_text() == "concat(guid(), '.eml')"
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    assert len(downloads) == 4
+    assert len(downloads) == 5
     assert not requests, requests
     assert not errors, errors
 
@@ -118,7 +131,7 @@ def main():
                 check(page)
                 page.close()
                 print(
-                    f"{width}px passed. Invalid inputs blocked, four downloads checked, no network."
+                    f"{width}px passed. Both languages, invalid inputs, five downloads, no network."
                 )
         finally:
             browser.close()

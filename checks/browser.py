@@ -1,5 +1,6 @@
 """Optional offline smoke checks. Run with Playwright and a local Chromium."""
 
+import json
 import os
 import shutil
 import signal
@@ -11,6 +12,7 @@ import time
 from contextlib import contextmanager
 from email.message import EmailMessage
 from pathlib import Path
+from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -268,6 +270,89 @@ def check_restart(page):
     expect(page.locator("dialog")).to_contain_text("Problem Set 2")
 
 
+def check_flow_setup(page):
+    """Exercise both languages from Outlook settings, without leaving localhost."""
+    ui = page.locator("#flowSetup")
+    panel = page.locator("#outlookCard .mailFolder")
+    downloads = ROOT / "integrations" / "power-automate"
+    tool = (downloads / "Nortivation-Power-Automate.html").read_text("utf-8")
+    requests = []
+
+    def observe(request):
+        requests.append(request.url + (request.post_data or ""))
+
+    def download(selector):
+        with page.expect_download(timeout=6000) as event:
+            ui.locator(selector).click()
+        return event.value
+
+    page.on("request", observe)
+    try:
+        panel.locator("[data-act=mail-folder-guide-zh]").click()
+        expect(ui).to_have_attribute("lang", "zh-Hans")
+        expect(ui.locator("#some")).to_be_checked()
+        expect(ui.locator("#save")).to_contain_text("下载流程 ZIP")
+        expect(ui.locator("a")).to_have_attribute(
+            "href", "https://make.powerautomate.com/"
+        )
+        capture(page, "flow-zh")
+        ui.locator("#save").click()
+        expect(ui.locator("#senders")).to_have_attribute("aria-invalid", "true")
+        ui.locator("#senders").fill(
+            "Class+mail@campus.example；class+mail@campus.example"
+        )
+        ui.locator("#folder").fill("/课程/Private Demo")
+        for lang, suffix in [("zh-Hans", "ZH"), ("en", "EN")]:
+            ui.locator(f'[data-lang="{lang}"]').click()
+            expect(ui.locator("#folder")).to_have_value("/课程/Private Demo")
+            expect(ui.locator("#senders")).to_have_value(
+                "Class+mail@campus.example；class+mail@campus.example"
+            )
+            offline = download("#offline")
+            assert (
+                offline.suggested_filename
+                == f"Nortivation-Power-Automate-{suffix}.html"
+            )
+            assert offline.path().read_text("utf-8") == tool.replace(
+                '<html lang="zh-Hans">', f'<html lang="{lang}">', 1
+            )
+        capture(page, "flow-en")
+        custom = download("#save")
+        with ZipFile(custom.path()) as package:
+            assert package.testzip() is None
+            (name,) = [p for p in package.namelist() if p.endswith("/definition.json")]
+            flow = json.loads(package.read(name))["properties"]["definition"]
+            (trigger,) = flow["triggers"].values()
+            assert (
+                trigger["inputs"]["parameters"]["from"] == "class+mail@campus.example"
+            )
+            create = flow["actions"]["Without_attachments"]["actions"]["Create_file"]
+            assert create["inputs"]["parameters"]["folderPath"] == "/课程/Private Demo"
+        ui.locator("#alternatives summary").click()
+        for selector, suffix in (("#standard", ""), ("#solution", "-Solution")):
+            source = downloads / f"Nortivation-Outlook-OneDrive{suffix}.zip"
+            assert download(selector).path().read_bytes() == source.read_bytes()
+        capture(page, "flow-packages")
+        ui.locator("#manual summary").click()
+        expect(ui.locator(".mailGuide")).to_contain_text("Export email (V2)")
+        expect(ui.locator(".mailGuide code")).to_have_text("concat(guid(), '.eml')")
+        ui.locator("[data-act=mail-card]").click()
+        expect(panel).to_be_visible()
+        panel.locator("[data-act=mail-folder-guide]").click()
+        expect(ui).to_have_attribute("lang", "en")
+        expect(ui.locator("#senders")).to_have_value("")
+        expect(ui.locator("#folder")).to_have_value("/Nortivation-Inbox")
+        assert not any("campus.example" in r or "Private Demo" in r for r in requests)
+        assert all(r.startswith(URL + "/") for r in requests)
+    finally:
+        page.remove_listener("request", observe)
+    print(
+        "Verified Power Automate settings and downloads at",
+        page.viewport_size["width"],
+        flush=True,
+    )
+
+
 def check_folder(page, home):
     """Only the OS dialog is simulated. Exercise the local worker without an app ID."""
     root = home / "Nortivation-Inbox"
@@ -295,9 +380,7 @@ def check_folder(page, home):
     panel = card.locator(".mailFolder")
     panel.scroll_into_view_if_needed()
     capture(page, "folder-start")
-    panel.locator("[data-act=mail-folder-guide]").click()
-    expect(page.locator(".mailGuide")).to_contain_text("Export email (V2)")
-    expect(page.locator(".mailGuide code")).to_have_text("concat(guid(), '.eml')")
+    check_flow_setup(page)
     capture(page, "folder-guide")
     page.locator("[data-act=mail-folder-pick]").click()
     expect(panel).to_be_visible()
@@ -315,6 +398,12 @@ def check_folder(page, home):
     expect(panel).to_contain_text("1 duplicate")
     expect(card).to_contain_text("Review (1)")
     capture(page, "folder-active")
+    panel.locator("[data-act=mail-folder-guide]").click()
+    expect(page.locator("#flowSetup #folder")).to_have_value("/Nortivation-Inbox")
+    page.locator("#flowSetup [data-act=mail-folder-manage]").click()
+    expect(form).to_contain_text(root.name)
+    page.keyboard.press("Escape")
+    page.locator("#tools [data-act=settings]").click()
     card.locator("[data-act=mail-review]").click()
     row = page.locator("#mailResults .mailRow")
     expect(row).to_contain_text("OneDrive")

@@ -20,3 +20,4 @@ jobs:
       - run: node --input-type=module --check < nortivation/web/brief.js
       - run: node --input-type=module --check < nortivation/web/coach.js
       - run: node --input-type=module --check < nortivation/web/outlook.js
+      - run: node --input-type=module --check < nortivation/web/power-automate.js

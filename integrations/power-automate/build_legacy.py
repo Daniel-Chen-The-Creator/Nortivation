@@ -131,6 +131,28 @@ def package_files():
     }
 
 
+def offline_page(files, standard, solution):
+    # Share the actual desktop UI and logic. The HTML can be opened offline
+    # without module imports, a server, cookies or any runtime network access.
+    web = ROOT.parents[1] / "nortivation" / "web"
+    js = (web / "power-automate.js").read_text(encoding="utf-8")
+    css = (web / "power-automate.css").read_text(encoding="utf-8")
+    shell = (ROOT / "offline.html.in").read_text(encoding="utf-8")
+    payload = {
+        "legacy": files,
+        "standard": base64.b64encode(standard).decode("ascii"),
+        "solution": base64.b64encode(solution).decode("ascii"),
+    }
+    data = json.dumps(payload, separators=(",", ":")).replace("<", r"\u003c")
+    return (
+        shell.replace("/* FLOW_STYLES */", css.rstrip())
+        .replace(
+            "/* FLOW_SCRIPT */", js.replace("export function ", "function ", 1).rstrip()
+        )
+        .replace("FLOW_RESOURCES", data)
+    )
+
+
 def build():
     files = package_files()
     stamp = datetime.fromisoformat(VERSION_DATE).timetuple()[:6]
@@ -141,26 +163,10 @@ def build():
             info.external_attr = 0x20
             package.writestr(info, json.dumps(data, indent=2), ZIP_DEFLATED)
 
-    # Keep the optional configurator self-contained. No fetch, cookies or server.
+    standard = (ROOT / f"{BASE}.zip").read_bytes()
     solution = (ROOT / f"{BASE}-Solution.zip").read_bytes()
-    payload = {
-        "legacy": files,
-        "solution": base64.b64encode(solution).decode("ascii"),
-    }
     page = ROOT / "Nortivation-Power-Automate.html"
-    prefix, rest = page.read_text(encoding="utf-8").split(
-        '<script type="application/json" id="package">'
-    )
-    _, suffix = rest.split("</script>", 1)
-    data = json.dumps(payload, separators=(",", ":")).replace("<", r"\u003c")
-    page.write_text(
-        prefix
-        + '<script type="application/json" id="package">\n      '
-        + data
-        + "\n    </script>"
-        + suffix,
-        encoding="utf-8",
-    )
+    page.write_text(offline_page(files, standard, solution), encoding="utf-8")
 
 
 if __name__ == "__main__":

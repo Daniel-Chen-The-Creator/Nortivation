@@ -65,7 +65,16 @@ class PowerAutomateTests(unittest.TestCase):
         html = (ROOT / "Nortivation-Power-Automate.html").read_text(encoding="utf-8")
         _, data = html.split('<script type="application/json" id="package">')
         bundled = json.loads(data.split("</script>", 1)[0])
-        self.assertEqual(set(bundled), {"legacy", "solution"})
+        self.assertEqual(set(bundled), {"legacy", "standard", "solution"})
+        standard = (ROOT / f"{BASE}.zip").read_bytes()
+        solution = (ROOT / f"{BASE}-Solution.zip").read_bytes()
+        self.assertEqual(base64.b64decode(bundled["standard"], validate=True), standard)
+        builder = runpy.run_path(str(ROOT / "build_legacy.py"))
+        self.assertEqual(
+            html,
+            builder["offline_page"](bundled["legacy"], standard, solution),
+            "Rebuild the offline page after changing the desktop configurator.",
+        )
         self.assertIn("connect-src 'none'", html)
         self.assertNotIn("<script src=", html)
         with ZipFile(ROOT / f"{BASE}.zip") as package:

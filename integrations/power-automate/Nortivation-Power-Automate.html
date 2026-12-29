@@ -8,11 +8,12 @@
       content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
     />
     <meta name="referrer" content="no-referrer" />
-    <title>设置 Outlook 邮件同步 · Nortivation</title>
+    <title>Nortivation · Power Automate</title>
     <style>
-      :root {
+      body {
+        margin: 0;
         font:
-          15px/1.65 -apple-system,
+          15px/1.55 -apple-system,
           BlinkMacSystemFont,
           "Segoe UI",
           "PingFang SC",
@@ -21,354 +22,70 @@
           sans-serif;
         color: #20243a;
         background: #f7f8fc;
-        --muted: #566078;
-        --line: #dfe3ef;
-        --accent: #5044d9;
-        --soft: #eeedff;
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body,
-      h1,
-      h2,
-      h3,
-      p,
-      ol,
-      fieldset {
-        margin: 0;
       }
       header {
-        border-bottom: 1px solid var(--line);
-        background: #fff;
+        background: white;
+        border-bottom: 1px solid #dfe3ef;
       }
       .wrap {
-        width: min(1080px, 100% - 56px);
+        width: min(1050px, 100% - 56px);
         margin: auto;
       }
-      .bar,
       .brand,
-      .offline,
-      .button,
-      .route,
-      .button-row,
-      label {
+      .bar {
         display: flex;
         align-items: center;
         gap: 10px;
       }
       .bar {
-        min-height: 74px;
         justify-content: space-between;
+        min-height: 72px;
       }
       .brand {
         font:
-          bold 21px/1.2 Inter,
-          Arial,
+          bold 21px/1.2 Arial,
           sans-serif;
         letter-spacing: -0.6px;
       }
-      .offline {
+      #localOnly {
         color: #246c5b;
         font-size: 13px;
-        gap: 7px;
       }
-      .offline:before {
+      #localOnly::before {
         content: "";
+        display: inline-block;
+        margin-right: 7px;
         width: 7px;
         height: 7px;
         background: #219275;
         border-radius: 50%;
       }
       main {
-        padding: 42px 0 26px;
+        padding: 35px 0 38px;
       }
-      h1 {
-        font-size: clamp(26px, 3vw, 35px);
-        line-height: 1.35;
-        letter-spacing: -0.025em;
-      }
-      h2 {
-        font-size: 19px;
-        line-height: 1.4;
-      }
-      h3,
-      legend,
-      .label {
-        font-weight: 650;
-        font-size: 15px;
-      }
-      p,
-      .note,
-      footer {
-        color: var(--muted);
-      }
-      .intro {
-        margin: 8px 0 26px;
-      }
-      .grid {
-        display: grid;
-        grid-template-columns: 1.08fr 1fr;
-        gap: 24px;
-        align-items: start;
-      }
-      .panel {
-        min-width: 0;
-        border: 1px solid var(--line);
+      .wrap .flowBox,
+      .wrap .flowHelp {
         background: white;
-        border-radius: 18px;
-        padding: 27px 30px;
-        box-shadow: 0 4px 14px #262a4704;
+        border: 1px solid #e0e3ef;
+        padding: 25px;
+        border-radius: 17px;
       }
-      .route {
-        margin: 18px 0 24px;
-        gap: 7px;
-        justify-content: space-between;
+      .wrap .flowGrid {
+        gap: 24px;
       }
-      .node {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        font:
-          bold 14px/1.2 Arial,
-          sans-serif;
-      }
-      .arrow {
-        flex: 1;
-        height: 1px;
-        background: #c7cde0;
-        position: relative;
-        margin: 0 3px;
-      }
-      .arrow:after {
-        content: "";
-        position: absolute;
-        right: 0;
-        top: -3px;
-        width: 6px;
-        height: 6px;
-        border-top: 1px solid #8892b1;
-        border-right: 1px solid #8892b1;
-        transform: rotate(45deg);
-      }
-      .note,
-      ol p,
-      details p,
-      footer {
+      .wrap .flowGrid p {
+        line-height: 1.65;
         font-size: 13.5px;
-        line-height: 1.7;
       }
-      .note {
-        margin-top: 5px;
+      .wrap p.flowIntro {
+        margin: 9px 0 22px;
       }
-      input,
-      button,
-      textarea {
-        font: inherit;
-        color: inherit;
-      }
-      input[type="text"],
-      textarea {
-        display: block;
-        width: 100%;
-        padding: 10px 12px;
-        background: #fcfcff;
-        border: 1px solid #cbd0e0;
-        border-radius: 9px;
-        line-height: 1.5;
-        font-size: 15px;
-      }
-      input[type="text"] {
-        margin-top: 9px;
-      }
-      textarea {
-        min-height: 74px;
-        resize: vertical;
-      }
-      :focus-visible {
-        outline: 3px solid #ada6ff;
-        outline-offset: 2px;
-      }
-      input[aria-invalid="true"],
-      textarea[aria-invalid="true"] {
-        border-color: #ba3248;
-      }
-      fieldset {
-        border: 0;
-        padding: 0;
-        min-width: 0;
-        margin-top: 21px;
-      }
-      legend {
-        padding: 0;
-      }
-      .radios {
-        display: flex;
-        gap: 16px;
-        flex-wrap: wrap;
-        margin: 9px 0 12px;
-      }
-      .radios label,
-      summary {
-        cursor: pointer;
-      }
-      .radios label {
-        font-size: 14px;
-        gap: 7px;
-      }
-      input[type="radio"] {
-        width: 17px;
-        height: 17px;
-        margin: 0;
-        accent-color: var(--accent);
-      }
-      .warning {
-        color: #82510f;
-        background: #fff7e6;
-        border-radius: 9px;
-        padding: 10px 12px;
-        font-size: 14px;
-      }
-      .button {
-        cursor: pointer;
-        justify-content: center;
-        gap: 8px;
-        text-decoration: none;
-        border-radius: 10px;
-        min-height: 46px;
-        padding: 10px 16px;
-        font-weight: 650;
-        font-size: 15px;
-        color: white;
-        background: var(--accent);
-        border: none;
-      }
-      .button:hover {
-        background: #4034c6;
-      }
-      button[type="submit"] {
-        margin: 20px 0 0;
-        width: 100%;
-      }
-      .button.secondary {
-        background: var(--soft);
-        color: #4439c0;
-        font-size: 14px;
-        min-height: 40px;
-      }
-      .button.secondary:hover {
-        background: #e2e0ff;
-      }
-      #status {
-        font-size: 14px;
-        color: #186651;
-        overflow-wrap: anywhere;
-      }
-      #status:not(:empty) {
-        margin-top: 12px;
-      }
-      #status[data-error="yes"] {
-        color: #aa273e;
-      }
-      .footnote {
-        font-size: 12.5px;
-        text-align: center;
-        margin-top: 9px;
-      }
-      ol {
-        list-style: none;
-        padding: 0;
-        margin-top: 21px;
-        counter-reset: step;
-      }
-      li {
-        position: relative;
-        counter-increment: step;
-        padding: 0 0 19px 40px;
-      }
-      li:last-child {
-        padding-bottom: 4px;
-      }
-      li:before {
-        content: counter(step);
-        position: absolute;
-        left: 0;
-        top: 0;
-        display: grid;
-        place-items: center;
-        font: 600 14px/1 Arial;
-        width: 27px;
-        height: 27px;
-        color: var(--accent);
-        background: var(--soft);
-        border-radius: 50%;
-      }
-      li:not(:last-child):after {
-        content: "";
-        position: absolute;
-        left: 13px;
-        top: 32px;
-        bottom: 5px;
-        width: 1px;
-        background: #e5e6fa;
-      }
-      ol p,
-      details p {
-        margin-top: 4px;
-        overflow-wrap: anywhere;
-      }
-      b,
-      strong {
-        font-weight: 650;
-        color: #333952;
-      }
-      code {
-        font:
-          0.95em/1.5 ui-monospace,
-          Consolas,
-          monospace;
-        color: #4037aa;
-        background: #f1f1fd;
-        padding: 1px 4px;
-        border-radius: 4px;
-        overflow-wrap: anywhere;
-      }
-      .button-row {
-        margin-top: 11px;
-        flex-wrap: wrap;
-      }
-      details {
-        border-top: 1px solid var(--line);
-        padding-top: 15px;
-        margin-top: 16px;
-      }
-      summary {
-        font-size: 14px;
-        font-weight: 600;
-        color: #4439c0;
-      }
-      details p {
-        margin: 9px 0;
-      }
-      footer {
-        padding-top: 21px;
-      }
-      [hidden] {
-        display: none !important;
-      }
-      @media (max-width: 920px) {
-        .grid {
-          grid-template-columns: 1fr;
-        }
+      @media (max-width: 815px) {
         .wrap {
           width: min(610px, 100% - 36px);
         }
         main {
-          padding: 28px 0;
-        }
-        .intro {
-          font-size: 14px;
-          margin-bottom: 20px;
+          padding-top: 23px;
         }
       }
       @media (max-width: 520px) {
@@ -376,437 +93,811 @@
           width: calc(100% - 28px);
         }
         .bar {
-          min-height: 62px;
+          min-height: 60px;
         }
         .brand {
           font-size: 19px;
         }
-        .brand svg {
-          width: 30px;
-          height: 30px;
-        }
-        .panel {
-          padding: 21px 18px;
-          border-radius: 14px;
-        }
-        .offline {
-          font-size: 12px;
-        }
-        .grid {
-          gap: 16px;
-        }
-        .node {
-          gap: 5px;
-          font-size: 12px;
-        }
-        .node svg {
-          height: 21px;
-          width: 21px;
-        }
-        .route {
-          gap: 4px;
-        }
-        .radios {
-          gap: 12px;
-        }
-        .radios label {
-          font-size: 13px;
-        }
-        .button {
-          font-size: 14px;
-        }
-        .route {
-          margin: 16px 0 20px;
-        }
-        input[type="text"],
-        textarea {
-          font-size: 16px;
+        .wrap .flowBox,
+        .wrap .flowHelp {
+          padding: 18px 15px;
         }
       }
-      @media (max-width: 365px) {
-        .node {
-          flex-direction: column;
-        }
-        .brand {
-          font-size: 17px;
-        }
-        .radios {
-          flex-direction: column;
-        }
-        .panel {
-          padding-inline: 16px;
-        }
-        .offline {
-          font-size: 11px;
-        }
-      }
-      @media print {
-        body {
-          background: #fff;
-        }
-        .panel {
-          box-shadow: none;
-        }
-        .grid {
-          display: block;
-        }
-        .panel {
-          margin-bottom: 20px;
-        }
-        .button {
-          display: none;
-        }
-      }
+      /* Kept scoped because the same controls also run in the offline HTML file. */
+.flowKit {
+  --flow-accent: #5144d9;
+  --flow-muted: #545e76;
+  --flow-line: #dfe3ef;
+  --flow-soft: #eeedff;
+  color: #20243a;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.flowKit * {
+  box-sizing: border-box;
+}
+.flowKit [hidden] {
+  display: none !important;
+}
+.flowKit :is(h1, h3, p, ol, fieldset, legend) {
+  margin: 0;
+}
+.flowKit h1 {
+  font-size: clamp(24px, 3vw, 33px);
+  line-height: 1.3;
+  margin: 18px 0 6px;
+  letter-spacing: -0.025em;
+}
+.flowKit h3 {
+  font-size: 18px;
+  font-weight: 680;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.flowKit h3 span {
+  font-size: 11px;
+  font-weight: 650;
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: var(--flow-soft);
+  color: #4b41b8;
+  letter-spacing: normal;
+}
+.flowKit p {
+  color: var(--flow-muted);
+  font-size: 13px;
+  line-height: 1.52;
+  margin-top: 5px;
+}
+.flowKit b,
+.flowKit strong {
+  color: #272f47;
+  font-weight: 640;
+}
+.flowKit :is(input, button, textarea, a) {
+  font: inherit;
+  color: inherit;
+  letter-spacing: normal;
+}
+.flowKit :is(button, a) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  padding: 7px 12px;
+  gap: 7px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--flow-accent);
+  font-weight: 620;
+  font-size: 13px;
+  line-height: 1.45;
+  text-decoration: none;
+  cursor: pointer;
+  min-height: 35px;
+  height: auto;
+  white-space: normal;
+  text-align: center;
+}
+.flowKit :is(button, a):hover:not(:disabled) {
+  background: #e5e3ff;
+}
+.flowKit :is(button, a) svg {
+  flex-shrink: 0;
+}
+.flowKit :focus-visible {
+  outline: 3px solid #9991fa;
+  outline-offset: 2px;
+}
+.flowBar,
+.flowRoute,
+.flowLanguages,
+.flowRadios,
+.flowFile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.flowBar,
+.flowFile {
+  justify-content: space-between;
+}
+.flowRoute {
+  font-size: 14px;
+  font-weight: 640;
+  gap: 6px;
+}
+.flowRoute span {
+  color: #838ba2;
+  font-size: 18px;
+  margin: 0 5px;
+}
+.flowLanguages {
+  padding: 3px;
+  background: #f0f1f7;
+  border-radius: 10px;
+  gap: 2px;
+}
+.flowKit .flowLanguages button {
+  min-height: 30px;
+  padding: 4px 13px;
+  color: #535d74;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+.flowKit .flowLanguages [aria-pressed="true"] {
+  color: #4839cf;
+  background: #fff;
+  box-shadow: 0 1px 5px #2724501a;
+}
+.flowKit p.flowIntro {
+  font-size: 14px;
+  margin: 12px 0 18px;
+  max-width: 900px;
+}
+.flowGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.03fr) minmax(0, 1fr);
+  gap: clamp(19px, 3.5vw, 38px);
+  align-items: start;
+}
+.flowBox {
+  background: #f7f8fd;
+  border: 1px solid var(--flow-line);
+  border-radius: 16px;
+  padding: 21px 23px;
+}
+.flowBox form {
+  display: block;
+  margin: 18px 0 0;
+  min-width: 0;
+}
+.flowBox fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin-top: 17px;
+}
+.flowBox legend,
+.flowBox label {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 640;
+  padding: 0;
+}
+.flowBox input[type="text"],
+.flowBox textarea {
+  margin: 7px 0 0;
+  padding: 10px 12px;
+  background: white;
+  width: 100%;
+  min-width: 0;
+  display: block;
+  border: 1px solid #cbd0e0;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 440;
+  line-height: 1.5;
+}
+.flowBox textarea {
+  resize: vertical;
+  min-height: 68px;
+}
+.flowBox :is(input, textarea)[aria-invalid="true"] {
+  border-color: #bc3048;
+}
+.flowRadios {
+  gap: 9px 16px;
+  margin: 8px 0 11px;
+}
+.flowRadios label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  line-height: 1.4;
+  font-weight: 480;
+}
+.flowRadios input[type="radio"] {
+  accent-color: var(--flow-accent);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  flex-shrink: 0;
+}
+.flowKit p.flowWarning {
+  padding: 10px 13px;
+  background: #fff5dd;
+  color: #78480c;
+  border-radius: 10px;
+}
+.flowKit .flowPrimary {
+  margin-top: 18px;
+  width: 100%;
+  min-height: 43px;
+  background: var(--flow-accent);
+  color: white;
+  font-size: 14px;
+}
+.flowKit .flowPrimary:hover:not(:disabled) {
+  background: #4034c6;
+}
+.flowKit #status {
+  color: #17654f;
+}
+.flowKit #status:empty {
+  display: none;
+}
+.flowKit #status[data-error="yes"] {
+  color: #a42b3e;
+  font-weight: 560;
+}
+.flowKit p.flowPrivacy {
+  font-size: 12px;
+  text-align: center;
+  margin-top: 8px;
+}
+.flowHelp {
+  padding: 4px 0;
+}
+.flowKit ol.flowSteps {
+  list-style: none;
+  padding: 0;
+  counter-reset: step;
+  margin-top: 17px;
+}
+.flowSteps li {
+  position: relative;
+  counter-increment: step;
+  padding: 0 0 15px 37px;
+}
+.flowSteps li:last-child {
+  padding-bottom: 0;
+}
+.flowSteps li::before {
+  content: counter(step);
+  position: absolute;
+  top: -1px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  font-size: 13px;
+  line-height: 1;
+  background: var(--flow-soft);
+  color: var(--flow-accent);
+  font-weight: 670;
+}
+.flowSteps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 28px;
+  bottom: 5px;
+  left: 12px;
+  width: 1px;
+  background: #e1e3f3;
+}
+.flowSteps li p {
+  margin-top: 3px;
+}
+.flowKit p.flowSample,
+.flowKit code {
+  font:
+    12.5px/1.55 ui-monospace,
+    Consolas,
+    monospace;
+  color: #4539a4;
+  user-select: all;
+}
+.flowKit .flowLink {
+  background: var(--flow-soft);
+  color: #4537b9;
+}
+.flowSteps .flowLink,
+.flowSteps button {
+  margin-top: 8px;
+}
+.flowKit .flowSteps button.outline {
+  background: var(--flow-soft);
+  color: #4537b9;
+}
+.flowKit .flowSteps button.text {
+  color: #545978;
+}
+.flowExtras {
+  display: flex;
+  align-items: baseline;
+  gap: 6px 18px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--flow-line);
+  margin-top: 20px;
+  padding: 11px 0 4px;
+}
+.flowBox .flowExtras {
+  margin-top: 15px;
+  padding: 7px 0 0;
+}
+.flowBox .flowExtras summary {
+  padding-bottom: 1px;
+}
+.flowExtras summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  list-style: none;
+  color: #483bc4;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 600;
+  padding: 6px 0;
+}
+.flowExtras summary::-webkit-details-marker {
+  display: none;
+}
+.flowExtras summary::before {
+  content: "";
+  flex: 0 0 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.flowExtras details[open] > summary::before {
+  transform: rotate(45deg) translateY(-2px);
+}
+.flowExtras details[open] {
+  width: 100%;
+  padding-bottom: 10px;
+}
+.flowKit .flowText {
+  margin-left: auto;
+}
+.flowExtras ol {
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 8px 0;
+}
+.flowFile {
+  padding: 14px 0;
+  gap: 9px 22px;
+}
+.flowFile + .flowFile {
+  border-top: 1px solid var(--flow-line);
+}
+.flowFile > div {
+  flex: 1 1 290px;
+}
+.flowKit p.flowFoot {
+  font-size: 12.5px;
+  line-height: 1.58;
+}
+@media (max-width: 815px) {
+  .flowGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flowKit .flowText {
+    order: 3;
+    margin: 0;
+    padding: 0;
+  }
+  .flowBar {
+    row-gap: 2px;
+  }
+  .flowExtras {
+    display: block;
+  }
+}
+@media (max-width: 540px) {
+  .flowKit .flowText {
+    flex: 1 0 100%;
+    justify-content: flex-start;
+  }
+  .flowBox {
+    padding: 16px 14px;
+  }
+  .flowKit h3 {
+    font-size: 17px;
+  }
+  .flowRoute {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .flowRoute span {
+    margin: 0;
+  }
+  .flowRoute svg {
+    width: 19px;
+  }
+  .flowKit .flowLanguages button {
+    padding: 4px 9px;
+  }
+  .flowRadios label {
+    font-size: 13px;
+  }
+  .flowRadios {
+    gap: 9px;
+  }
+  .flowKit .flowBox :is(input[type="text"], textarea) {
+    font-size: 16px;
+  }
+  .flowKit p.flowIntro {
+    font-size: 13px;
+    margin: 10px 0 15px;
+  }
+  .flowSteps li {
+    padding-left: 32px;
+  }
+  .flowKit :is(button, a) {
+    min-height: 39px;
+  }
+}
     </style>
   </head>
   <body>
     <header>
       <div class="wrap bar">
         <div class="brand">
-          <svg aria-hidden="true" width="35" height="35" viewBox="0 0 40 40">
+          <svg aria-hidden="true" width="34" height="34" viewBox="0 0 40 40">
             <rect width="40" height="40" rx="12" fill="#5448eb" />
             <path d="M8 29V12l6-3v17z" fill="#d4d3ff" />
             <path d="M14 9l12 14v8L14 17z" fill="white" />
-            <path d="M26 14l6-3v17l-6 3z" fill="#d4d3ff" /></svg
-          >Nortivation
+            <path d="M26 14l6-3v17l-6 3z" fill="#d4d3ff" />
+          </svg>
+          Nortivation
         </div>
-        <span class="offline">本地生成 · 无需登录</span>
+        <span id="localOnly"></span>
       </div>
     </header>
     <main class="wrap">
-      <h1>把 Outlook 课程邮件同步到 Nortivation</h1>
-      <p class="intro">
-        用学校的 Power Automate 自动把新邮件保存到 OneDrive。只需导入一次，电脑端会从同一文件夹读取邮件。
-      </p>
-      <div class="grid">
-        <section class="panel" aria-labelledby="set">
-          <h2 id="set">生成流程包</h2>
-          <div class="route" aria-label="Outlook 通过 Power Automate 保存到 OneDrive">
-            <span class="node"
-              ><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="#2472db">
-                <rect x="1" y="4" width="22" height="16" rx="4" />
-                <path d="m2 7 10 7 10-7" fill="none" stroke="#fff" stroke-width="1.7" /></svg
-              >Outlook</span
-            ><i class="arrow"></i>
-            <span class="node"
-              ><svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24">
-                <path d="M2 3h10l8 9-8 9H2l8-9Z" fill="#5668e8" />
-                <path d="m2 21 8-9h10l-8 9Z" fill="#394ab6" /></svg
-              >Power Automate</span
-            ><i class="arrow"></i>
-            <span class="node"
-              ><svg aria-hidden="true" width="27" height="27" viewBox="0 0 24 24">
-                <path d="M7 18H5a5 5 0 0 1-1-9.9A7.3 7.3 0 0 1 17.8 9 5 5 0 1 1 19 18Z" fill="#2075cd" />
-                <path d="m4 8.1 15 4L22 17a5 5 0 0 1-3 1H5a5 5 0 0 1-1-9.9Z" fill="#3295df" /></svg
-              >OneDrive</span
-            >
-          </div>
-          <noscript
-            ><p class="warning">
-              请下载后用浏览器打开此页面并启用 JavaScript，或直接使用通用 ZIP。
-            </p></noscript
-          >
-          <form id="setup" autocomplete="off" novalidate>
-            <label for="folder" class="label">学校 OneDrive 文件夹</label>
-            <input
-              id="folder"
-              type="text"
-              value="/Nortivation-Inbox"
-              spellcheck="false"
-              autocapitalize="off"
-              aria-describedby="folder-hint"
-              required
-            />
-            <p class="note" id="folder-hint">
-              填写云端路径，例如 <code>/课程/收件箱</code>。请先创建专用的私人文件夹。
-            </p>
-            <fieldset>
-              <legend>同步哪些收件箱新邮件</legend>
-              <div class="radios">
-                <label
-                  ><input type="radio" name="scope" id="some" value="some" checked />仅指定发件人</label
-                >
-                <label><input type="radio" name="scope" id="all" value="all" />所有发件人</label>
-              </div>
-              <div id="limited">
-                <textarea
-                  id="senders"
-                  aria-label="发件人邮箱"
-                  aria-describedby="sender-hint"
-                  spellcheck="false"
-                  autocapitalize="off"
-                  rows="2"
-                  placeholder="professor@campus.example&#10;ta@campus.example"
-                  required
-                ></textarea>
-                <p class="note" id="sender-hint">
-                  每行一个完整邮箱，也可用分号分隔。首次可先填自己的学校邮箱测试。
-                </p>
-              </div>
-              <p class="warning" id="broad" hidden>
-                会保存所有符合条件的新邮件，包括与课程无关的私人邮件。请确认学校允许，并仅使用未共享的校内文件夹。
-              </p>
-            </fieldset>
-            <button class="button" type="submit" id="save">
-              <svg
-                width="19"
-                height="19"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></svg
-              >下载流程 ZIP
-            </button>
-            <p id="status" role="status" aria-live="polite"></p>
-            <p class="footnote">仅在当前浏览器生成。ZIP 含所填信息，请妥善保管。</p>
-          </form>
-        </section>
-        <section class="panel" aria-labelledby="use">
-          <h2 id="use">导入与连接</h2>
-          <ol>
-            <li>
-              <h3>直接上传下载的 ZIP</h3>
-              <p>
-                用学校账号登录，在 <b>My flows → Import → Import Package (Legacy)</b> 上传 ZIP，选
-                <b>Create as new</b>。无需解压。
-              </p>
-              <div class="button-row">
-                <a
-                  class="button secondary"
-                  href="https://make.powerautomate.com/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >打开 Power Automate <span aria-hidden="true">↗</span></a
-                >
-              </div>
-            </li>
-            <li>
-              <h3>确认两个连接</h3>
-              <p>
-                在 <b>Related Resources</b> 分别绑定同一学校账号的 <strong>Office 365 Outlook</strong> 和
-                <strong>OneDrive for Business</strong>。点 <b>Import</b> 后确认流程已开启，避免重复导入。
-              </p>
-            </li>
-            <li>
-              <h3>在电脑上选同一文件夹</h3>
-              <p>
-                先让 OneDrive 把目录同步到本机，并选择“始终保留在此设备上”。打开 Nortivation 0.14.0
-                或更高版本，在
-                <b>Settings → Outlook · Course mail → Choose OneDrive folder</b> 选择该目录，点
-                <b>Start folder sync</b>。
-              </p>
-            </li>
-            <li>
-              <h3>用一封新邮件验证</h3>
-              <p>
-                用允许的地址给自己发一封无附件邮件，主题写 <code>[ABC123] Assignment 99</code>，正文写
-                <code>Assignment 99 is due tomorrow at 5 pm.</code>。检查目录里的 <code>.eml</code> 和
-                <b>Notifications → Review</b>。测试后可在触发器的 <b>From</b> 中改为课程发件人。
-              </p>
-            </li>
-          </ol>
-          <details>
-            <summary>看不到 Import Package (Legacy)？</summary>
-            <p>
-              如果学校启用了 Dataverse 并允许导入解决方案，可改用
-              <b>Solutions → Import solution</b>。两种导入方式只选一种。
-            </p>
-            <p>
-              下方是独立的通用版。它不会套用此页填写的设置。绑定两个学校连接，在
-              <b>Nortivation OneDrive folder</b> 填写云端路径。在启用前编辑触发器的
-              <b>From</b>，限定发件人。留空将涵盖所有发件人。
-            </p>
-            <button class="button secondary" id="solution" type="button">下载通用 Solutions ZIP</button>
-            <p>两种导入都受学校权限和数据政策限制。如果学校禁用连接器，请联系学校 IT。</p>
-          </details>
-        </section>
-      </div>
-      <footer>
-        <p>
-          只处理启用后到达 Inbox 的邮件。流程会跳过 Outlook
-          标记为含附件的邮件，其他邮件按原始格式保存，可能包含收件人、正文和内嵌图片。仅在学校允许时使用。
-        </p>
-        <p>
-          要停止云端保存，请在 Power Automate 里关闭流程。暂停或断开 Nortivation
-          的本地同步不会停止云端流程，也不会删除已有邮件文件。
-        </p>
-      </footer>
+      <noscript
+        >请用启用 JavaScript 的浏览器打开此文件。 Open this file in a browser with JavaScript
+        enabled.</noscript
+      >
+      <div id="flowSetup"></div>
     </main>
     <script type="application/json" id="package">
-      {"legacy":{"manifest.json":{"schema":"1.0","details":{"displayName":"Nortivation - Outlook to OneDrive","description":"Copies new Inbox mail from all senders to /Nortivation-Inbox as full EML. Skips messages marked as having attachments. Use a private school folder.","createdTime":"2026-12-29T01:16:00Z","packageTelemetryId":"8bde804b-8e3a-5013-b073-405faddb38e4","creator":"Nortivation","sourceEnvironment":"Template"},"resources":{"e1c729b4-a9d0-568c-8417-c6f50224ac68":{"type":"Microsoft.Flow/flows","suggestedCreationType":"New","creationType":"Existing, New, Update","details":{"displayName":"Nortivation - Outlook to OneDrive"},"configurableBy":"User","hierarchy":"Root","dependsOn":["3b27404a-5479-5fe9-ba2b-b4339ce50651","482902f5-5c29-53f9-a956-648e1f1b45bb","f31fbf09-3872-5609-a82e-281a91b390bc","f155294d-df1e-5e35-aefc-3b8ea46bd307"]},"3b27404a-5479-5fe9-ba2b-b4339ce50651":{"id":"/providers/Microsoft.PowerApps/apis/shared_office365","name":"shared_office365","type":"Microsoft.PowerApps/apis","suggestedCreationType":"Existing","details":{"displayName":"Office 365 Outlook","iconUri":"https://static.powerapps.com/resource/ppcr/releases/v1.0.1813/1.0.1813.4756/office365/icon.png"},"configurableBy":"System","hierarchy":"Child","dependsOn":[]},"482902f5-5c29-53f9-a956-648e1f1b45bb":{"type":"Microsoft.PowerApps/apis/connections","suggestedCreationType":"Existing","creationType":"Existing","details":{"displayName":"Office 365 Outlook","iconUri":"https://static.powerapps.com/resource/ppcr/releases/v1.0.1813/1.0.1813.4756/office365/icon.png"},"configurableBy":"User","hierarchy":"Child","dependsOn":["3b27404a-5479-5fe9-ba2b-b4339ce50651"]},"f31fbf09-3872-5609-a82e-281a91b390bc":{"id":"/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness","name":"shared_onedriveforbusiness","type":"Microsoft.PowerApps/apis","suggestedCreationType":"Existing","details":{"displayName":"OneDrive for Business","iconUri":"https://static.powerapps.com/resource/ppcr/releases/v1.0.1814/1.0.1814.4751/onedriveforbusiness/icon.png"},"configurableBy":"System","hierarchy":"Child","dependsOn":[]},"f155294d-df1e-5e35-aefc-3b8ea46bd307":{"type":"Microsoft.PowerApps/apis/connections","suggestedCreationType":"Existing","creationType":"Existing","details":{"displayName":"OneDrive for Business","iconUri":"https://static.powerapps.com/resource/ppcr/releases/v1.0.1814/1.0.1814.4751/onedriveforbusiness/icon.png"},"configurableBy":"User","hierarchy":"Child","dependsOn":["f31fbf09-3872-5609-a82e-281a91b390bc"]}}},"Microsoft.Flow/flows/manifest.json":{"packageSchemaVersion":"1.0","flowAssets":{"assetPaths":["e1c729b4-a9d0-568c-8417-c6f50224ac68"]}},"Microsoft.Flow/flows/e1c729b4-a9d0-568c-8417-c6f50224ac68/definition.json":{"name":"adff8663-1928-4f94-82ed-bf77f8b7fa0c","id":"/providers/Microsoft.Flow/flows/adff8663-1928-4f94-82ed-bf77f8b7fa0c","type":"Microsoft.Flow/flows","properties":{"apiId":"/providers/Microsoft.PowerApps/apis/shared_logicflows","displayName":"Nortivation - Outlook to OneDrive","definition":{"$schema":"https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#","contentVersion":"1.0.0.0","parameters":{"$authentication":{"type":"SecureObject","defaultValue":{}},"$connections":{"type":"Object","defaultValue":{}}},"triggers":{"When_a_new_email_arrives_(V3)":{"type":"OpenApiConnectionNotification","inputs":{"parameters":{"folderPath":"Inbox","includeAttachments":false,"importance":"Any","fetchOnlyWithAttachment":false},"host":{"apiId":"/providers/Microsoft.PowerApps/apis/shared_office365","connectionName":"shared_office365","operationId":"OnNewEmailV3"},"authentication":"@parameters('$authentication')"},"splitOn":"@triggerOutputs()?['body/value']","runtimeConfiguration":{"secureData":{"properties":["outputs"]}}}},"actions":{"Without_attachments":{"type":"If","runAfter":{},"expression":{"and":[{"equals":["@triggerOutputs()?['body/hasAttachments']",false]}]},"actions":{"Export_email_(V2)":{"type":"OpenApiConnection","runAfter":{},"inputs":{"parameters":{"messageId":"@triggerOutputs()?['body/id']"},"host":{"apiId":"/providers/Microsoft.PowerApps/apis/shared_office365","connectionName":"shared_office365","operationId":"ExportEmail_V2"},"authentication":"@parameters('$authentication')"},"runtimeConfiguration":{"secureData":{"properties":["inputs","outputs"]}}},"Create_file":{"type":"OpenApiConnection","runAfter":{"Export_email_(V2)":["Succeeded"]},"inputs":{"parameters":{"folderPath":"/Nortivation-Inbox","name":"@concat(guid(), '.eml')","body":"@body('Export_email_(V2)')"},"host":{"apiId":"/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness","connectionName":"shared_onedriveforbusiness","operationId":"CreateFile"},"authentication":"@parameters('$authentication')"},"runtimeConfiguration":{"contentTransfer":{"transferMode":"Chunked"},"secureData":{"properties":["inputs","outputs"]}}}},"else":{"actions":{}}}},"outputs":{}},"connectionReferences":{"shared_office365":{"connectionName":"shared-office365-e60792c8-1580-5901-9623-b4272e83317a","source":"Embedded","id":"/providers/Microsoft.PowerApps/apis/shared_office365","tier":"NotSpecified","apiName":"office365"},"shared_onedriveforbusiness":{"connectionName":"shared-onedriveforbu-b9672abd-277d-5083-8389-7e5c52d5c821","source":"Embedded","id":"/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness","tier":"NotSpecified","apiName":"onedriveforbusiness"}},"flowFailureAlertSubscribed":false,"isManaged":false}},"Microsoft.Flow/flows/e1c729b4-a9d0-568c-8417-c6f50224ac68/apisMap.json":{"shared_office365":"3b27404a-5479-5fe9-ba2b-b4339ce50651","shared_onedriveforbusiness":"f31fbf09-3872-5609-a82e-281a91b390bc"},"Microsoft.Flow/flows/e1c729b4-a9d0-568c-8417-c6f50224ac68/connectionsMap.json":{"shared_office365":"482902f5-5c29-53f9-a956-648e1f1b45bb","shared_onedriveforbusiness":"f155294d-df1e-5e35-aefc-3b8ea46bd307"}},"solution":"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"}
+      {"legacy":{"manifest.json":{"schema":"1.0","details":{"displayName":"Nortivation - Outlook to OneDrive","description":"Copies new Inbox mail from all senders to /Nortivation-Inbox as full EML. Skips messages marked as having attachments. Use a private school folder.","createdTime":"2026-12-29T01:16:00Z","packageTelemetryId":"8bde804b-8e3a-5013-b073-405faddb38e4","creator":"Nortivation","sourceEnvironment":"Template"},"resources":{"e1c729b4-a9d0-568c-8417-c6f50224ac68":{"type":"Microsoft.Flow/flows","suggestedCreationType":"New","creationType":"Existing, New, Update","details":{"displayName":"Nortivation - Outlook to OneDrive"},"configurableBy":"User","hierarchy":"Root","dependsOn":["3b27404a-5479-5fe9-ba2b-b4339ce50651","482902f5-5c29-53f9-a956-648e1f1b45bb","f31fbf09-3872-5609-a82e-281a91b390bc","f155294d-df1e-5e35-aefc-3b8ea46bd307"]},"3b27404a-5479-5fe9-ba2b-b4339ce50651":{"id":"/providers/Microsoft.PowerApps/apis/shared_office365","name":"shared_office365","type":"Microsoft.PowerApps/apis","suggestedCreationType":"Existing","details":{"displayName":"Office 365 Outlook","iconUri":"https://static.powerapps.com/resource/ppcr/releases/v1.0.1813/1.0.1813.4756/office365/icon.png"},"configurableBy":"System","hierarchy":"Child","dependsOn":[]},"482902f5-5c29-53f9-a956-648e1f1b45bb":{"type":"Microsoft.PowerApps/apis/connections","suggestedCreationType":"Existing","creationType":"Existing","details":{"displayName":"Office 365 Outlook","iconUri":"https://static.powerapps.com/resource/ppcr/releases/v1.0.1813/1.0.1813.4756/office365/icon.png"},"configurableBy":"User","hierarchy":"Child","dependsOn":["3b27404a-5479-5fe9-ba2b-b4339ce50651"]},"f31fbf09-3872-5609-a82e-281a91b390bc":{"id":"/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness","name":"shared_onedriveforbusiness","type":"Microsoft.PowerApps/apis","suggestedCreationType":"Existing","details":{"displayName":"OneDrive for Business","iconUri":"https://static.powerapps.com/resource/ppcr/releases/v1.0.1814/1.0.1814.4751/onedriveforbusiness/icon.png"},"configurableBy":"System","hierarchy":"Child","dependsOn":[]},"f155294d-df1e-5e35-aefc-3b8ea46bd307":{"type":"Microsoft.PowerApps/apis/connections","suggestedCreationType":"Existing","creationType":"Existing","details":{"displayName":"OneDrive for Business","iconUri":"https://static.powerapps.com/resource/ppcr/releases/v1.0.1814/1.0.1814.4751/onedriveforbusiness/icon.png"},"configurableBy":"User","hierarchy":"Child","dependsOn":["f31fbf09-3872-5609-a82e-281a91b390bc"]}}},"Microsoft.Flow/flows/manifest.json":{"packageSchemaVersion":"1.0","flowAssets":{"assetPaths":["e1c729b4-a9d0-568c-8417-c6f50224ac68"]}},"Microsoft.Flow/flows/e1c729b4-a9d0-568c-8417-c6f50224ac68/definition.json":{"name":"adff8663-1928-4f94-82ed-bf77f8b7fa0c","id":"/providers/Microsoft.Flow/flows/adff8663-1928-4f94-82ed-bf77f8b7fa0c","type":"Microsoft.Flow/flows","properties":{"apiId":"/providers/Microsoft.PowerApps/apis/shared_logicflows","displayName":"Nortivation - Outlook to OneDrive","definition":{"$schema":"https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#","contentVersion":"1.0.0.0","parameters":{"$authentication":{"type":"SecureObject","defaultValue":{}},"$connections":{"type":"Object","defaultValue":{}}},"triggers":{"When_a_new_email_arrives_(V3)":{"type":"OpenApiConnectionNotification","inputs":{"parameters":{"folderPath":"Inbox","includeAttachments":false,"importance":"Any","fetchOnlyWithAttachment":false},"host":{"apiId":"/providers/Microsoft.PowerApps/apis/shared_office365","connectionName":"shared_office365","operationId":"OnNewEmailV3"},"authentication":"@parameters('$authentication')"},"splitOn":"@triggerOutputs()?['body/value']","runtimeConfiguration":{"secureData":{"properties":["outputs"]}}}},"actions":{"Without_attachments":{"type":"If","runAfter":{},"expression":{"and":[{"equals":["@triggerOutputs()?['body/hasAttachments']",false]}]},"actions":{"Export_email_(V2)":{"type":"OpenApiConnection","runAfter":{},"inputs":{"parameters":{"messageId":"@triggerOutputs()?['body/id']"},"host":{"apiId":"/providers/Microsoft.PowerApps/apis/shared_office365","connectionName":"shared_office365","operationId":"ExportEmail_V2"},"authentication":"@parameters('$authentication')"},"runtimeConfiguration":{"secureData":{"properties":["inputs","outputs"]}}},"Create_file":{"type":"OpenApiConnection","runAfter":{"Export_email_(V2)":["Succeeded"]},"inputs":{"parameters":{"folderPath":"/Nortivation-Inbox","name":"@concat(guid(), '.eml')","body":"@body('Export_email_(V2)')"},"host":{"apiId":"/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness","connectionName":"shared_onedriveforbusiness","operationId":"CreateFile"},"authentication":"@parameters('$authentication')"},"runtimeConfiguration":{"contentTransfer":{"transferMode":"Chunked"},"secureData":{"properties":["inputs","outputs"]}}}},"else":{"actions":{}}}},"outputs":{}},"connectionReferences":{"shared_office365":{"connectionName":"shared-office365-e60792c8-1580-5901-9623-b4272e83317a","source":"Embedded","id":"/providers/Microsoft.PowerApps/apis/shared_office365","tier":"NotSpecified","apiName":"office365"},"shared_onedriveforbusiness":{"connectionName":"shared-onedriveforbu-b9672abd-277d-5083-8389-7e5c52d5c821","source":"Embedded","id":"/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness","tier":"NotSpecified","apiName":"onedriveforbusiness"}},"flowFailureAlertSubscribed":false,"isManaged":false}},"Microsoft.Flow/flows/e1c729b4-a9d0-568c-8417-c6f50224ac68/apisMap.json":{"shared_office365":"3b27404a-5479-5fe9-ba2b-b4339ce50651","shared_onedriveforbusiness":"f31fbf09-3872-5609-a82e-281a91b390bc"},"Microsoft.Flow/flows/e1c729b4-a9d0-568c-8417-c6f50224ac68/connectionsMap.json":{"shared_office365":"482902f5-5c29-53f9-a956-648e1f1b45bb","shared_onedriveforbusiness":"f155294d-df1e-5e35-aefc-3b8ea46bd307"}},"standard":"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x25ekTQSVrWGUYrWlKXH/Qrb5wtQSwECFAAUAAAACAAACp1dFBCRVTgDAAAXDAAADQAAAAAAAAAAACAAAAAAAAAAbWFuaWZlc3QuanNvblBLAQIUABQAAAAIAAAKnV2uBTelcAAAAIEAAAAiAAAAAAAAAAAAIAAAAGMDAABNaWNyb3NvZnQuRmxvdy9mbG93cy9tYW5pZmVzdC5qc29uUEsBAhQAFAAAAAgAAAqdXacjOSF4BAAASxIAAEkAAAAAAAAAAAAgAAAAEwQAAE1pY3Jvc29mdC5GbG93L2Zsb3dzL2UxYzcyOWI0LWE5ZDAtNTY4Yy04NDE3LWM2ZjUwMjI0YWM2OC9kZWZpbml0aW9uLmpzb25QSwECFAAUAAAACAAACp1d7EQxoXAAAACIAAAARgAAAAAAAAAAACAAAADyCAAATWljcm9zb2Z0LkZsb3cvZmxvd3MvZTFjNzI5YjQtYTlkMC01NjhjLTg0MTctYzZmNTAyMjRhYzY4L2FwaXNNYXAuanNvblBLAQIUABQAAAAIAAAKnV2ZF4y3bwAAAIgAAABNAAAAAAAAAAAAIAAAAMYJAABNaWNyb3NvZnQuRmxvdy9mbG93cy9lMWM3MjliNC1hOWQwLTU2OGMtODQxNy1jNmY1MDIyNGFjNjgvY29ubmVjdGlvbnNNYXAuanNvblBLBQYAAAAABQAFAPEBAACgCgAAAAA=","solution":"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"}
     </script>
     <script>
       "use strict";
-      const byId = (id) => document.getElementById(id);
-      const form = byId("setup");
-      const folder = byId("folder");
-      const senders = byId("senders");
-      const statusLine = byId("status");
+      // Shared by the desktop dialog and the self-contained offline download.
+// No imports, network requests, browser storage or access to a local folder.
+function mountPowerAutomate(root, kit, options = {}) {
+  const el = (id) => root.querySelector("#" + id);
+  const defaultFolder = "/Nortivation-Inbox";
+  const base = "Nortivation-Outlook-OneDrive";
+  const arrow =
+    '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>';
+  const portal = "https://make.powerautomate.com/";
+  const app = Boolean(options.controls);
+  const initial = options.language?.startsWith("zh") ? "zh-Hans" : "en";
+  root.classList.add("flowKit");
 
-      function updateScope() {
-        const all = byId("all").checked;
-        byId("limited").hidden = all;
-        senders.disabled = all;
-        byId("broad").hidden = !all;
-        statusLine.textContent = "";
-        for (const field of [folder, senders]) field.removeAttribute("aria-invalid");
-      }
-      form.addEventListener("input", updateScope);
-      window.addEventListener("pageshow", updateScope);
-      updateScope();
-
-      function errorAt(field, message) {
-        statusLine.dataset.error = "yes";
-        statusLine.textContent = message;
-        field.setAttribute("aria-invalid", "true");
-        field.focus();
-      }
-      function validPath(value) {
-        if (!value.startsWith("/") || value.length > 350) return false;
-        return value
-          .slice(1)
-          .split("/")
-          .every(
-            (part) =>
-              part.length > 0 &&
-              part.length <= 255 &&
-              part.trim() === part &&
-              !part.endsWith(".") &&
-              !/[\x00-\x1f\x7f\\:*?"<>|{}\u202a-\u202e\u2066-\u2069]/.test(part) &&
-              !/%[0-9a-f]{2}/i.test(part) &&
-              !/^(?:\.lock|desktop\.ini|con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part) &&
-              !/^~\$|_vti_/i.test(part),
-          );
-      }
-      function validEmail(address) {
-        const parts = address.split("@");
-        if (parts.length !== 2 || address.length > 254) return false;
-        const [local, domain] = parts;
-        const labels = domain.split(".");
-        return (
-          local.length <= 64 &&
-          /^[a-z0-9_+'-]+(?:\.[a-z0-9_+'-]+)*$/i.test(local) &&
-          labels.length >= 2 &&
-          /^[a-z]{2,63}$/i.test(labels[labels.length - 1]) &&
-          labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))
-        );
-      }
-
-      // A small uncompressed ZIP. Entry names are fixed by the template, never user input.
-      function zip(files) {
-        const encoder = new TextEncoder();
-        const records = [];
-        const directory = [];
-        let offset = 0,
-          size = 0;
-        for (const [path, object] of Object.entries(files)) {
-          const name = encoder.encode(path);
-          const data = encoder.encode(JSON.stringify(object, null, 2));
-          let crc = -1;
-          for (const byte of data) {
-            crc ^= byte;
-            for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-          }
-          const local = new DataView(new ArrayBuffer(30));
-          local.setUint32(0, 0x04034b50, true);
-          local.setUint16(4, 20, true);
-          local.setUint16(6, 0x800, true);
-          local.setUint16(12, 0x5d9d, true);
-          local.setUint32(14, ~crc, true);
-          local.setUint32(18, data.length, true);
-          local.setUint32(22, data.length, true);
-          local.setUint16(26, name.length, true);
-          const central = new DataView(new ArrayBuffer(46));
-          central.setUint32(0, 0x02014b50, true);
-          central.setUint16(4, 20, true);
-          new Uint8Array(central.buffer).set(new Uint8Array(local.buffer, 4, 26), 6);
-          central.setUint32(42, offset, true);
-          directory.push(central, name);
-          records.push(local, name, data);
-          offset += 30 + name.length + data.length;
-          size += 46 + name.length;
-        }
-        const end = new DataView(new ArrayBuffer(22));
-        end.setUint32(0, 0x06054b50, true);
-        end.setUint16(8, directory.length / 2, true);
-        end.setUint16(10, directory.length / 2, true);
-        end.setUint32(12, size, true);
-        end.setUint32(16, offset, true);
-        return new Blob([...records, ...directory, end], { type: "application/zip" });
-      }
-
-      function download(blob, name) {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-      }
-      function template() {
-        return JSON.parse(byId("package").textContent);
-      }
-      byId("solution").addEventListener("click", () => {
-        const bytes = Uint8Array.from(atob(template().solution), (c) => c.charCodeAt(0));
+  function render(lang) {
+    const zh = lang === "zh-Hans";
+    const t = (en, cn) => (zh ? cn : en);
+    // Preserve in-progress edits across language changes, never interpolate them into markup.
+    const old = el("folder") && {
+      path: el("folder").value,
+      addresses: el("senders").value,
+      all: el("all").checked,
+      alternative: el("alternatives").open,
+      manual: el("manual").open,
+    };
+    root.lang = lang;
+    if (app) {
+      options.onLanguage?.(lang);
+    } else {
+      document.documentElement.lang = lang;
+      document.title = t("Outlook mail sync", "设置 Outlook 邮件同步") + " · Nortivation";
+      document.querySelector("#localOnly").textContent = t("Offline setup", "本地生成");
+    }
+    root.innerHTML = `
+      <div class="flowBar">
+        <div class="flowRoute" aria-label="Outlook to OneDrive">
+          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="#2472db"><rect x="1" y="4" width="22" height="16" rx="4"/><path d="m2 7 10 7 10-7" fill="none" stroke="#fff" stroke-width="1.7"/></svg>
+          Outlook <span aria-hidden="true">→</span>
+          <svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24"><path d="M7 18H5a5 5 0 0 1-1-9.9A7.3 7.3 0 0 1 17.8 9 5 5 0 1 1 19 18Z" fill="#2075cd"/><path d="m4 8.1 15 4L22 17a5 5 0 0 1-3 1H5a5 5 0 0 1-1-9.9Z" fill="#3295df"/></svg>
+          OneDrive
+        </div>
+        ${app ? `<button type="button" id="offline" class="flowText">${arrow}${t("Save offline tool (.html)", "保存离线配置工具 (.html)")}</button>` : ""}
+        <div class="flowLanguages" role="group" aria-label="${t("Setup language", "配置语言")}">
+          <button type="button" lang="en" data-lang="en" aria-pressed="${!zh}">English</button>
+          <button type="button" lang="zh-Hans" data-lang="zh-Hans" aria-pressed="${zh}">中文</button>
+        </div>
+      </div>
+      ${app ? "" : `<h1>${t("Sync Outlook mail with Nortivation", "把 Outlook 课程邮件同步到 Nortivation")}</h1>`}
+      <p class="flowIntro">${t("Save new Inbox mail as .eml files with your school account. The flow skips mail marked as having attachments.", "用学校账号将收件箱新邮件自动保存为 .eml 文件。只需导入一个流程。仅保存 Outlook 明确标为无附件的邮件。")}</p>
+      <div class="flowGrid">
+        <section class="flowBox" aria-labelledby="flowCreate">
+          <h3 id="flowCreate">${t("Customize your flow", "配置同步流程")}<span>Legacy</span></h3>
+          <form id="setup" autocomplete="off" novalidate>
+            <label for="folder">${t("School OneDrive folder", "学校 OneDrive 文件夹")}</label>
+            <input id="folder" type="text" value="${defaultFolder}" spellcheck="false" autocapitalize="off" aria-describedby="folder-hint" required>
+            <p id="folder-hint">${t("Create this private folder in OneDrive first. Use a cloud path like /Class/Mail.", "请先在学校 OneDrive 建好私人目录，填写云端路径，例如 /课程/通知。")}</p>
+            <fieldset>
+              <legend>${t("Which senders to include", "选择发件人范围")}</legend>
+              <div class="flowRadios">
+                <label><input type="radio" name="scope" id="some" value="some" checked>${t("Specific senders", "仅指定发件人")}</label>
+                <label><input type="radio" name="scope" id="all" value="all">${t("All senders", "所有发件人")}</label>
+              </div>
+              <div id="limited">
+                <textarea id="senders" aria-label="${t("Sender addresses", "发件人邮箱")}" aria-describedby="sender-hint" spellcheck="false" autocapitalize="off" rows="2" placeholder="professor@campus.example&#10;ta@campus.example" required></textarea>
+                <p id="sender-hint">${t("Use one email address per line or separate with semicolons. Try your own school address first.", "每行一个完整邮箱，也可用分号分隔。首次可先填自己的学校邮箱测试。")}</p>
+              </div>
+              <p class="flowWarning" id="broad" hidden>${t("This will copy eligible personal mail as well as course notices. Check school policy and use an unshared folder.", "也会保存与课程无关的私人邮件。请确认学校允许，并使用未共享的专用目录。")}</p>
+            </fieldset>
+            <button class="flowPrimary" type="submit" id="save">${arrow}${t("Download flow ZIP", "下载流程 ZIP")}</button>
+            <p id="status" role="status" aria-live="polite"></p>
+            <p class="flowPrivacy">${t("Generated in this browser. The ZIP includes your settings. Keep it private.", "在当前浏览器内生成。ZIP 含所填信息，请妥善保管。")}</p>
+          </form>
+          <div class="flowExtras">
+            <details id="alternatives">
+              <summary>${t("Original templates · Legacy & Solutions", "通用模板 · Legacy 和 Solutions")}</summary>
+              <p class="flowWarning">${t("These two downloads use all senders and ignore the form above. Import only one. Use the custom ZIP above to limit senders.", "两个通用包都不限发件人，不包含上方表单的设置。只导入一个。要在导入前限定发件人，请使用上方自定义 ZIP。")}</p>
+              <div class="flowFile">
+                <div><b>Import Package (Legacy)</b><p>${t("First create /Nortivation-Inbox. Use the Legacy import steps. To change the folder, edit Create file → Folder Path.", "先建好 /Nortivation-Inbox，再按 Legacy 步骤导入。要更换目录，请编辑 Create file → Folder Path。")}</p></div>
+                <button class="flowLink" id="standard" type="button">${arrow}Legacy ZIP</button>
+              </div>
+              <div class="flowFile">
+                <div><b>Solutions → Import solution</b><p>${t("For schools requiring Dataverse. Bind both connections, set Nortivation OneDrive folder to your cloud path and check From before enabling. Avoid replacing a shared solution.", "适用于学校要求使用 Dataverse 的情况。绑定两个连接，在 Nortivation OneDrive folder 填云端路径，启用前检查 From。请避免覆盖共享解决方案。")}</p></div>
+                <button class="flowLink" id="solution" type="button">${arrow}Solutions ZIP</button>
+              </div>
+            </details>
+          </div>
+        </section>
+        <section class="flowHelp" aria-labelledby="flowConnect">
+          <h3 id="flowConnect">${t("Import and connect", "导入与连接")}</h3>
+          <ol class="flowSteps">
+            <li><b>${t("Upload the ZIP without extracting it", "直接上传 ZIP，无需解压")}</b>
+              <p>${t("Sign in with your school account. Choose", "使用学校账号登录，选择")} <strong>My flows → Import → Import Package (Legacy)</strong> ${t("and select", "并选")} <strong>Create as new</strong>${t(".", "。")}</p>
+              <a class="flowLink" href="${portal}" target="_blank" rel="noopener noreferrer">${t("Open Power Automate", "打开 Power Automate")} <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+            </li>
+            <li><b>${t("Bind both school connections", "确认两个学校连接")}</b>
+              <p>${t("In Related Resources, connect Office 365 Outlook and OneDrive for Business with the same school account. Import and check the flow is on.", "在 Related Resources 里用同一学校账号绑定 Office 365 Outlook 和 OneDrive for Business。点 Import 并确认流程已开启。")}</p>
+            </li>
+            <li><b>${t("Choose the same folder on this computer", "在电脑上选择同一文件夹")}</b>
+              <p>${t("Sync it with OneDrive and choose “Always keep on this device”.", "用 OneDrive 同步文件夹，选择“始终保留在此设备上”。")}
+              ${app ? "" : t("Open Nortivation 0.14.0 or later and go to Settings → Outlook · Course mail → Choose OneDrive folder.", "在 Nortivation 0.14.0 或更高版本打开 Settings → Outlook · Course mail → Choose OneDrive folder。")}
+              ${options.connected ? t("If you already selected this folder, keep the current connection.", "如已选好同一目录，可保留当前连接。") : t("Select the local folder and confirm Start folder sync.", "选择本机目录，点 Start folder sync。")}</p>
+              ${app ? options.controls(zh) : ""}
+            </li>
+            <li><b>${t("Test with a new message", "测试一封新邮件")}</b>
+              <p>${t("Send a test from an allowed address without attachments. Check the .eml file and Notifications → Review.", "从允许的地址发送无附件测试邮件。确认出现 .eml 文件后，到 Notifications → Review 核对建议。")}</p>
+              <p class="flowSample" lang="en">Assignment 99 is due tomorrow at 5 pm.</p>
+            </li>
+          </ol>
+        </section>
+      </div>
+      <div class="flowExtras">
+        <details id="manual" class="mailGuide">
+          <summary>${t("Manual setup and troubleshooting", "手动搭建与排查")}</summary>
+          <p>${t("If you imported a ZIP, skip manual setup. If imports are unavailable, ask school IT which features you may use.", "导入 ZIP 后无需再手动搭建。若没有导入权限，请先向学校 IT 确认可用功能。")}</p>
+          <ol>
+            <li>${t("In Power Automate, create an Automated cloud flow. Pick", "在 Power Automate 新建 Automated cloud flow。选择")} <b>Office 365 Outlook → When a new email arrives (V3)</b>. ${t("Select the actual receiving folder and set From to exact addresses separated by semicolons.", "选择实际收件目录，在 From 填完整邮箱，多个地址用分号分隔。")}</li>
+            <li>${t("Use a Condition to continue only if Has Attachments is false. In that branch, add", "添加 Condition，仅在 Has Attachments 为 false 时继续。在此分支添加")} <b>Export email (V2)</b>. ${t("Use the trigger’s Message Id.", "选触发器的 Message Id。")}</li>
+            <li>${t("Add", "添加")} <b>OneDrive for Business → Create file</b>. ${t("Select the private folder. For File Name, enter", "选私人目录。File Name 的表达式填")} <code>concat(guid(), '.eml')</code>. ${t("For File Content, choose the binary Body from Export email (V2). Save the flow.", "File Content 选 Export email (V2) 的二进制 Body。保存流程。")}</li>
+          </ol>
+          <p>${t("If no file appears, check the flow’s run history, the sender and the Outlook folder. Check OneDrive sync and local offline availability before using Check now. After testing, edit From to include only the intended senders.", "若未出现文件，检查流程运行历史、发件人和 Outlook 收件目录。确认 OneDrive 已同步且可离线打开后点 Check now。测试后把 From 改为实际需要的发件人。")}</p>
+        </details>
+      </div>
+      <p class="flowFoot">${t("Full emails may include private headers and inline images. Follow school policy. To stop cloud copies, turn off the flow in Power Automate. Pausing Nortivation only pauses local checks.", "原始邮件可能包含收件人等私人信息和内嵌图片。请遵守学校政策。要停止云端保存，请在 Power Automate 中关闭流程。暂停 Nortivation 只会停止本机检查。")}</p>
+    `;
+    const folder = el("folder");
+    const senders = el("senders");
+    const status = el("status");
+    if (old) {
+      folder.value = old.path;
+      senders.value = old.addresses;
+      el(old.all ? "all" : "some").checked = true;
+      el("alternatives").open = old.alternative;
+      el("manual").open = old.manual;
+    }
+    root.querySelectorAll("[data-lang]").forEach((button) => {
+      button.addEventListener("click", () => {
+        if (button.dataset.lang === lang) return;
+        render(button.dataset.lang);
+        root.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+      });
+    });
+    function updateScope() {
+      const all = el("all").checked;
+      el("limited").hidden = all;
+      senders.disabled = all;
+      el("broad").hidden = !all;
+      status.textContent = "";
+      for (const field of [folder, senders]) field.removeAttribute("aria-invalid");
+    }
+    el("setup").addEventListener("input", updateScope);
+    updateScope();
+    function errorAt(field, message) {
+      status.dataset.error = "yes";
+      status.textContent = message;
+      field.setAttribute("aria-invalid", "true");
+      field.focus();
+    }
+    function downloadOriginal(key) {
+      const raw = Uint8Array.from(atob(kit[key]), (c) => c.charCodeAt(0));
+      download(
+        new Blob([raw], { type: "application/zip" }),
+        base + (key === "solution" ? "-Solution" : "") + ".zip",
+      );
+    }
+    el("standard").addEventListener("click", () => downloadOriginal("standard"));
+    el("solution").addEventListener("click", () => downloadOriginal("solution"));
+    if (app)
+      el("offline").addEventListener("click", () => {
+        // Only set the initial language on the pristine public tool, never copy form fields.
+        const tool = kit.tool.replace('<html lang="zh-Hans">', '<html lang="' + lang + '">');
         download(
-          new Blob([bytes], { type: "application/zip" }),
-          "Nortivation-Outlook-OneDrive-Solution.zip",
+          new Blob([tool], { type: "text/html;charset=utf-8" }),
+          "Nortivation-Power-Automate-" + (zh ? "ZH" : "EN") + ".html",
         );
       });
-      form.addEventListener("submit", (event) => {
-        event.preventDefault();
-        const path = folder.value;
-        if (!validPath(path)) {
-          return errorAt(
-            folder,
-            "请填写以 / 开头的 OneDrive 私人文件夹路径，例如 /Nortivation-Inbox。请勿填写网址、电脑路径、空目录或保留名称。",
-          );
-        }
-        const all = byId("all").checked;
-        const addresses = all
-          ? []
-          : [
-              ...new Set(
-                senders.value
-                  .split(/[;\n；]/)
-                  .map((x) => x.trim().toLowerCase())
-                  .filter(Boolean),
-              ),
-            ];
-        if (!all && (!addresses.length || !addresses.every(validEmail))) {
-          return errorAt(
-            senders,
+    el("setup").addEventListener("submit", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const path = folder.value;
+      if (!validPath(path)) {
+        return errorAt(
+          folder,
+          t(
+            "Enter a private cloud path starting with /, such as /Nortivation-Inbox. Check for an empty folder name, local path, URL or reserved characters.",
+            "请填写以 / 开头的 OneDrive 私人目录，例如 /Nortivation-Inbox。请勿填写网址、电脑路径、空目录或保留名称。",
+          ),
+        );
+      }
+      const all = el("all").checked;
+      const addresses = all
+        ? []
+        : [
+            ...new Set(
+              senders.value
+                .split(/[;\n；]/)
+                .map((x) => x.trim().toLowerCase())
+                .filter(Boolean),
+            ),
+          ];
+      if (!all && (!addresses.length || !addresses.every(validEmail))) {
+        return errorAt(
+          senders,
+          t(
+            "Enter at least one valid email address. Separate with semicolons or new lines. Omit display names and wildcards.",
             "请填写有效的完整邮箱，每行一个或用分号分隔。不要填写显示名、密码或通配符。",
-          );
-        }
-        const files = template().legacy;
-        const [flow] = files["Microsoft.Flow/flows/manifest.json"].flowAssets.assetPaths;
-        const definition =
-          files["Microsoft.Flow/flows/" + flow + "/definition.json"].properties.definition;
-        const params = Object.values(definition.triggers)[0].inputs.parameters;
-        if (!all) params.from = addresses.join(";");
-        definition.actions.Without_attachments.actions.Create_file.inputs.parameters.folderPath = path;
-        const scope = all ? "all senders" : "the configured senders";
-        files["manifest.json"].details.description =
-          "Copies new Inbox mail from " +
-          scope +
-          " as EML to the configured OneDrive folder. Skips messages marked as having attachments.";
-        download(zip(files), "Nortivation-Outlook-OneDrive-Custom.zip");
-        statusLine.dataset.error = "no";
-        statusLine.textContent =
-          "已生成 ZIP · " +
-          (all ? "所有发件人" : addresses.length + " 个发件人") +
-          " → " +
-          path +
-          "。请在 Power Automate 中导入。";
-      });
+          ),
+        );
+      }
+      const files = JSON.parse(JSON.stringify(kit.legacy));
+      const [flow] = files["Microsoft.Flow/flows/manifest.json"].flowAssets.assetPaths;
+      const definition =
+        files["Microsoft.Flow/flows/" + flow + "/definition.json"].properties.definition;
+      const params = Object.values(definition.triggers)[0].inputs.parameters;
+      if (!all) params.from = addresses.join(";");
+      definition.actions.Without_attachments.actions.Create_file.inputs.parameters.folderPath =
+        path;
+      const scope = all ? "all senders" : "the configured senders";
+      files["manifest.json"].details.description =
+        "Copies new Inbox mail from " +
+        scope +
+        " as EML to the configured OneDrive folder. Skips messages marked as having attachments.";
+      download(zip(files), base + "-Custom.zip");
+      status.dataset.error = "no";
+      const count = all
+        ? t("All senders", "所有发件人")
+        : addresses.length + t(addresses.length === 1 ? " sender" : " senders", " 个发件人");
+      status.textContent =
+        t("ZIP ready", "已生成 ZIP") +
+        " · " +
+        count +
+        " → " +
+        path +
+        t(". Import it in Power Automate.", "。请在 Power Automate 中导入。");
+    });
+  }
+  render(initial);
+
+  function validPath(value) {
+    if (!value.startsWith("/") || value.length > 350) return false;
+    return value
+      .slice(1)
+      .split("/")
+      .every(
+        (part) =>
+          part.length > 0 &&
+          part.length <= 255 &&
+          part.trim() === part &&
+          !part.endsWith(".") &&
+          !/[\x00-\x1f\x7f\\:*?"<>|{}\u202a-\u202e\u2066-\u2069]/.test(part) &&
+          !/%[0-9a-f]{2}/i.test(part) &&
+          !/^(?:\.lock|desktop\.ini|con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part) &&
+          !/^~\$|_vti_/i.test(part),
+      );
+  }
+  function validEmail(address) {
+    const parts = address.split("@");
+    if (parts.length !== 2 || address.length > 254) return false;
+    const [local, domain] = parts;
+    const labels = domain.split(".");
+    return (
+      local.length <= 64 &&
+      /^[a-z0-9_+'-]+(?:\.[a-z0-9_+'-]+)*$/i.test(local) &&
+      labels.length >= 2 &&
+      /^[a-z]{2,63}$/i.test(labels[labels.length - 1]) &&
+      labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))
+    );
+  }
+
+  // A small uncompressed ZIP. Entry names are fixed by the template, never user input.
+  function zip(files) {
+    const encoder = new TextEncoder();
+    const records = [];
+    const directory = [];
+    let offset = 0,
+      size = 0;
+    for (const [path, object] of Object.entries(files)) {
+      const name = encoder.encode(path);
+      const data = encoder.encode(JSON.stringify(object, null, 2));
+      let crc = -1;
+      for (const byte of data) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+      }
+      const local = new DataView(new ArrayBuffer(30));
+      local.setUint32(0, 0x04034b50, true);
+      local.setUint16(4, 20, true);
+      local.setUint16(6, 0x800, true);
+      local.setUint16(12, 0x5d9d, true);
+      local.setUint32(14, ~crc, true);
+      local.setUint32(18, data.length, true);
+      local.setUint32(22, data.length, true);
+      local.setUint16(26, name.length, true);
+      const central = new DataView(new ArrayBuffer(46));
+      central.setUint32(0, 0x02014b50, true);
+      central.setUint16(4, 20, true);
+      new Uint8Array(central.buffer).set(new Uint8Array(local.buffer, 4, 26), 6);
+      central.setUint32(42, offset, true);
+      directory.push(central, name);
+      records.push(local, name, data);
+      offset += 30 + name.length + data.length;
+      size += 46 + name.length;
+    }
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true);
+    end.setUint16(8, directory.length / 2, true);
+    end.setUint16(10, directory.length / 2, true);
+    end.setUint32(12, size, true);
+    end.setUint32(16, offset, true);
+    return new Blob([...records, ...directory, end], { type: "application/zip" });
+  }
+
+  function download(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+}
+      mountPowerAutomate(
+        document.querySelector("#flowSetup"),
+        JSON.parse(document.querySelector("#package").textContent),
+        { language: document.documentElement.lang },
+      );
     </script>
   </body>
 </html>
