@@ -1,5 +1,6 @@
 """Prepare one Outlook-to-OneDrive flow from the app's bundled Legacy template."""
 
+import hashlib
 import json
 import os
 import re
@@ -10,7 +11,8 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 LEGACY = "Nortivation-Outlook-OneDrive.zip"
-CUSTOM = "Nortivation-Outlook-OneDrive-Custom.zip"
+# Updating the template also requires a review of what the assistant uploads.
+TEMPLATE_SHA = "eba9ea84fd256eeee847f798635643ac7821747f5cb27e77bc6c8c98d813e6ad"
 INVALID = re.compile(
     r'[\x00-\x1f\x7f\\:*?"<>|{}\u202a-\u202e\u2066-\u2069]|%[0-9a-f]{2}', re.I
 )
@@ -143,7 +145,10 @@ def addresses(values, all_senders):
 
 def package(directory, path, senders):
     """No arbitrary files, browser-supplied ZIP bytes or filesystem names."""
-    with ZipFile(directory / LEGACY) as source:
+    template = (directory / LEGACY).read_bytes()
+    if hashlib.sha256(template).hexdigest() != TEMPLATE_SHA:
+        raise ValueError
+    with ZipFile(BytesIO(template)) as source:
         files = {name: json.loads(source.read(name)) for name in source.namelist()}
     (flow,) = files["Microsoft.Flow/flows/manifest.json"]["flowAssets"]["assetPaths"]
     definition = files["Microsoft.Flow/flows/" + flow + "/definition.json"][

@@ -22,6 +22,7 @@ from . import (
     briefs,
     chatgpt,
     coach,
+    flow_assist,
     insights,
     mail_digest,
     mail_folder,
@@ -277,6 +278,7 @@ async def lifespan(app):
     stop.set()
     mail_folder.wake.set()
     mail_sync.shutdown()
+    flow_assist.shutdown()
     wake.set()
     updates.request()
     job.join(timeout=2)
