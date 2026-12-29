@@ -1,6 +1,7 @@
 """Offline contracts for the two import formats. No tenant or credentials required."""
 
 import json
+import runpy
 import unittest
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -137,3 +138,57 @@ class PowerAutomateTests(unittest.TestCase):
         self.assertEqual(param["metadata"]["schemaName"], variable.get("schemaname"))
         self.assertNotIn("defaultValue", param)
         self.check_flow(definition, f"@parameters('{SCHEMA}')")
+
+    def test_legacy_package(self):
+        with ZipFile(ROOT / f"{BASE}.zip") as package:
+            manifest = json.loads(package.read("manifest.json"))
+            index = json.loads(package.read("Microsoft.Flow/flows/manifest.json"))
+            (flow,) = index["flowAssets"]["assetPaths"]
+            prefix = f"Microsoft.Flow/flows/{flow}"
+            self.check_package(
+                package,
+                {
+                    "manifest.json",
+                    "Microsoft.Flow/flows/manifest.json",
+                    f"{prefix}/definition.json",
+                    f"{prefix}/apisMap.json",
+                    f"{prefix}/connectionsMap.json",
+                },
+            )
+            files = {p: json.loads(package.read(p)) for p in package.namelist()}
+
+        # Building from the solution must produce the same flow and bindings.
+        builder = runpy.run_path(str(ROOT / "build_legacy.py"))
+        self.assertEqual(files, builder["package_files"]())
+        self.assertEqual(index["packageSchemaVersion"], "1.0")
+        self.assertEqual(manifest["schema"], "1.0")
+        resources = manifest["resources"]
+        apis = files[f"{prefix}/apisMap.json"]
+        connections = files[f"{prefix}/connectionsMap.json"]
+        props = files[f"{prefix}/definition.json"]["properties"]
+        self.assertEqual(set(apis), {OUTLOOK, DRIVE})
+        self.assertEqual(set(connections), set(apis))
+        self.assertEqual(set(props["connectionReferences"]), set(apis))
+        self.assertEqual(resources[flow]["suggestedCreationType"], "New")
+        self.assertEqual(resources[flow]["type"], "Microsoft.Flow/flows")
+        dependencies = [*apis.values(), *connections.values()]
+        self.assertCountEqual(resources, [flow, *dependencies])
+        self.assertCountEqual(resources[flow]["dependsOn"], dependencies)
+        for alias, api in apis.items():
+            self.assertEqual(resources[api]["id"], API + alias)
+            self.assertEqual(props["connectionReferences"][alias]["id"], API + alias)
+            connection = resources[connections[alias]]
+            self.assertEqual(connection["type"], "Microsoft.PowerApps/apis/connections")
+            self.assertEqual(connection["configurableBy"], "User")
+            self.assertEqual(connection["dependsOn"], [api])
+            self.assertNotIn("id", connection)
+        definition = props["definition"]
+        self.assertEqual(
+            set(definition["parameters"]), {"$authentication", "$connections"}
+        )
+        self.check_flow(definition, "/Nortivation-Inbox")
+        actions = definition["actions"]["Without_attachments"]["actions"]
+        for step in (*definition["triggers"].values(), *actions.values()):
+            self.assertEqual(
+                step["inputs"]["authentication"], "@parameters('$authentication')"
+            )
