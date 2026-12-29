@@ -156,6 +156,8 @@ Local English rules look for dates, weekdays, week numbers and class labels such
 
 **OneDrive folder sync** is built into the desktop installers. You need no separate Python, script or Microsoft app registration in Nortivation.
 
+**[Get the Power Automate template](integrations/power-automate/README.md)** to skip building the flow by hand. The offline setup page lets you limit senders and set a private folder before import. The general ZIPs cover all new Inbox mail except messages reported to have attachments. Choose one import format and bind both school connections in Microsoft.
+
 1. Use a dedicated private folder in your school OneDrive. Sync it to this computer and keep the files available offline. Use the [Power Automate setup guide](docs/outlook.md#onedrive-folder-sync) to save selected new Outlook messages as `.eml` files if school policy allows it. You can also place an allowed Outlook download in the folder yourself.
 2. Go to **Settings → Outlook · Course mail → Choose OneDrive folder**. Select that local folder, optionally restrict senders, then choose **Start folder sync**. This reads existing files too. The app checks about every 20 seconds while open and awake and remembers your choice after a restart.
 3. Open **Notifications → Review** and compare each suggestion with the original. **Manage folder** changes filters or disconnects the folder. The app leaves files and your cloud flow alone.

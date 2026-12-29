@@ -141,6 +141,10 @@ sh start.sh
 
 **电脑上只需选择一次文件夹并确认。** 无需另装 Python、运行脚本或给 Nortivation 注册 Microsoft 应用。要让 Outlook 自动把新邮件存进文件夹，需要先用学校账号配置一次 [Power Automate](https://make.powerautomate.com/)。学校必须允许使用对应连接器和本机同步。只选择允许存储和处理的课程通知。
 
+**[直接下载流程模板和中文配置页](integrations/power-automate/README.md)**。推荐在离线配置页填好教师邮箱和私人目录后下载 ZIP。在 Power Automate 绑定学校 Outlook 与 OneDrive 两个连接，导入后直接执行下方第 5 步。两个通用 ZIP 默认覆盖所有发件人的收件箱新邮件，只跳过 Outlook 标记为带附件的邮件。两种导入格式只选一种。
+
+也可以手动搭建流程。
+
 1. 在学校 OneDrive 创建私有文件夹 `Nortivation-Inbox`。让 OneDrive 客户端把它同步到电脑，右键选“始终保留在此设备上”。不要选整个网盘或共享目录。
 2. 在 Power Automate 新建 **Automated cloud flow**，触发器选 **Office 365 Outlook → When a new email arrives (V3)**。选择实际收件文件夹，在 **From** 填教师或助教的完整邮箱，多个地址以英文分号分隔。建议先用自己的地址和无敏感信息的测试邮件验证。
 3. 导出会复制完整邮件，可能包含附件。建议加 **Condition**，仅当 **Has Attachments** 为 false 时继续。在该分支添加 **Office 365 Outlook → Export email (V2)**，**Message Id** 选触发器的 **Message Id**。避免选到 Internet Message Id。

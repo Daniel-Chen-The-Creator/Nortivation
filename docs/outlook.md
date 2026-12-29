@@ -19,7 +19,15 @@ Canvas and calendar feeds keep their own connection, snapshot and schedule. Nort
 
 The desktop app can watch a folder without a Python installation, a helper script, an application ID or a Graph grant to Nortivation. Your school controls access to [Power Automate](https://make.powerautomate.com/), the [Office 365 Outlook connector](https://learn.microsoft.com/en-us/connectors/office365/) and [OneDrive for Business](https://learn.microsoft.com/en-us/connectors/onedriveforbusiness/). Use this route only for permitted messages on an approved computer.
 
+### Import the flow
+
+Start with [the Power Automate templates and import instructions](../integrations/power-automate/README.md). For a limited trial, download the offline setup page, set your private school folder and enter just your own address. Import the resulting ZIP once using **My flows → Import → Import Package (Legacy)**. The alternate Solutions package prompts for the folder path in a suitable Dataverse environment. Bind both connections to the same school account. Check the trigger and switch the flow on if needed, then [connect the folder](#connect-once-on-this-computer).
+
+The two general ZIPs have no sender filter. They save full copies of new Inbox messages that Outlook reports as having no attachments. A local Nortivation sender filter acts after these files have been saved. Limit senders in the cloud flow if you need to limit what gets copied. Turn the flow off in Power Automate to stop the copies.
+
 ### Save selected new mail automatically
+
+Use these steps if you prefer to build the flow yourself. Skip them if you imported a template.
 
 1. Create a private **Nortivation-Inbox** folder in your school OneDrive. Sync it to this computer. In Finder or File Explorer, mark it **Always keep on this device**. Keep unrelated and sensitive files out of this folder.
 2. In Power Automate, sign in to the school account and create an **Automated cloud flow**. Select **Office 365 Outlook → When a new email arrives (V3)**. Set **Folder** to Inbox or the actual destination used by your mail rules. In **From**, select exact instructor addresses separated by semicolons. For an initial test, restrict it to your own address and a harmless test message.
