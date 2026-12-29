@@ -18,6 +18,7 @@ __pycache__/
 *.[Mm][Ss][Gg]
 *.pdf
 *.zip
+!/integrations/power-automate/Nortivation-Outlook-OneDrive-Solution.zip
 *.csv
 !examples/timetable.csv
 credentials*.json
