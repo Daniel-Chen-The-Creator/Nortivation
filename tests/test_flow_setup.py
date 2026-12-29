@@ -16,6 +16,50 @@ BUNDLES = Path(__file__).resolve().parents[1] / "integrations" / "power-automate
 
 
 class CloudFolder(unittest.TestCase):
+    def test_native_and_provider_parent_aliases_preserve_the_cloud_boundary(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            school = base / "Account" / "School"
+            path = school / "Courses" / "Mail"
+            path.mkdir(parents=True)
+            short = base / "ACC~1" / "School"
+            # Simulate a Windows short path even on runners without symlink rights.
+            with (
+                patch.object(setup, "roots") as roots,
+                patch.object(Path, "resolve", return_value=school) as resolve,
+            ):
+                roots.return_value = [(short, True), (school, True)]
+                self.assertEqual(setup.suggest(path), "/Courses/Mail")
+                resolve.assert_called_with(strict=True)
+                with self.assertRaises(setup.InvalidFolder):
+                    setup.suggest(school)
+                with self.assertRaises(setup.InvalidFolder):
+                    setup.target(path, "/Wrong/Mail")
+                roots.return_value = [(short, False)]
+                with self.assertRaises(setup.InvalidFolder):
+                    setup.suggest(path)
+                resolve.side_effect = PermissionError
+                self.assertEqual(setup.suggest(path), "")
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX parent alias")
+    def test_picker_and_root_agree_after_resolving_an_actual_parent_alias(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            parent = base / "real"
+            alias = base / "alias"
+            parent.mkdir()
+            alias.symlink_to(parent, target_is_directory=True)
+            short = alias / "School"
+            path = short / "Courses" / "Mail"
+            path.mkdir(parents=True)
+            with patch.object(setup, "roots", return_value=[(short, True)]):
+                self.assertEqual(setup.suggest(path.resolve()), "/Courses/Mail")
+                self.assertEqual(
+                    setup.target(path.resolve(), "/Courses/Mail"), "/Courses/Mail"
+                )
+                with self.assertRaises(setup.InvalidFolder):
+                    setup.suggest(short.resolve())
+
     def test_dialog_starts_only_at_a_single_known_school_drive(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder).resolve()

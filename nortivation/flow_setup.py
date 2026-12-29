@@ -80,13 +80,31 @@ def windows_roots():
         return
 
 
+def canonical_root(root):
+    """Use the same spelling as the native picker's resolved directory.
+
+    The same parent may have a Windows short name or a macOS /var alias.
+    A missing or inaccessible registry entry cannot contribute a new path.
+    """
+    if (
+        isinstance(root, Path)
+        and root.is_absolute()
+        and not root.drive.startswith("\\\\")
+    ):
+        try:
+            return root.resolve(strict=True)
+        except (OSError, RuntimeError, ValueError):
+            pass
+    return root
+
+
 def roots(path):
     if sys.platform == "win32":
         yield from windows_roots()
     elif sys.platform == "darwin":
         # The File Provider root is a direct child. Never infer a root merely
         # because an unrelated directory somewhere in the path says OneDrive.
-        base = Path.home() / "Library" / "CloudStorage"
+        base = canonical_root(Path.home()) / "Library" / "CloudStorage"
         if path.is_relative_to(base):
             parts = path.relative_to(base).parts
             if parts and re.fullmatch(r"OneDrive(?:-.+)?", parts[0], re.I):
@@ -98,7 +116,7 @@ def picker_start():
     """Start at a single school drive when possible. Never choose it for the user."""
     try:
         if sys.platform == "darwin":
-            provider = Path.home() / "Library" / "CloudStorage"
+            provider = canonical_root(Path.home()) / "Library" / "CloudStorage"
             candidates = (
                 item for child in provider.glob("OneDrive*") for item in roots(child)
             )
@@ -106,7 +124,7 @@ def picker_start():
             candidates = windows_roots()
         else:
             return ""
-        known = set(candidates)
+        known = {(canonical_root(root), business) for root, business in candidates}
         school = {path for path, business in known if business}
         if len(school) == 1:
             start = school.pop()
@@ -128,7 +146,10 @@ def suggest(path):
     """Return only the cloud-relative name. Unknown layouts require manual input."""
     matches = set()
     for root, business in roots(path):
-        if not root.is_absolute() or not root.name or not path.is_relative_to(root):
+        if not root.is_absolute() or not root.name or root.drive.startswith("\\\\"):
+            continue
+        root = canonical_root(root)
+        if not root.name or not path.is_relative_to(root):
             continue
         if not business or path == root:
             raise InvalidFolder
