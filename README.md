@@ -154,15 +154,15 @@ Local English rules look for dates, weekdays, week numbers and class labels such
 
 ## Outlook course mail
 
-**OneDrive folder sync** is built into the desktop installers. You need no separate Python, script or Microsoft app registration in Nortivation.
+**Quick setup in desktop v0.16.0** uses your school OneDrive. No separate Python, Node, scripts or Microsoft app registration are required. If you already have a working flow, keep it.
 
-**Desktop v0.15.0 includes both Power Automate import formats and a bilingual setup tool.** Open **Settings → Outlook · Course mail → Set up Power Automate** and select **English** or **中文**. Set the cloud folder and allowed senders, then choose **Download flow ZIP**. For a portable copy of the tool, select **Save offline tool (.html)**. You can also [download the templates separately](integrations/power-automate/README.md).
+1. Open **Settings → Outlook · Course mail → Quick setup · 快速设置**. Choose or create an unshared folder inside your synced school OneDrive. Keep the files available offline.
+2. Choose which new Inbox messages to save and select **Continue to Microsoft**. With a recognized OneDrive folder you can skip typing a path. Local checks begin here and include existing `.eml` files. Existing folder filters and pause settings stay in place.
+3. Sign in with your school account in the separate Edge or Chrome window. On a recognized Power Automate import page the assistant attaches your setup file. If prompted, connect Office 365 Outlook and OneDrive for Business with the same school account. Keep **Create as new**, click **Import** once and verify the flow is on.
 
-Use **My flows → Import → Import Package (Legacy)** for a custom ZIP. Select **Create as new** and connect Office 365 Outlook and OneDrive for Business with your school account. Import only one flow. The two original ZIPs under **Original templates** accept all senders. The flow only exports new Inbox items reported to have no attachments. Keep an existing flow if it already does what you need.
+The flow saves full copies of new mail that Outlook marks as having no attachments. Choosing all senders includes personal mail. Your school must allow the flow, both connectors and local storage. Check **Notifications → Review** for suggestions. The app checks the folder about every 20 seconds while running and awake. To stop cloud copies, switch off the flow in Power Automate.
 
-1. Use a dedicated private folder in your school OneDrive. Sync it to this computer and keep the files available offline. Use the [Power Automate setup guide](docs/outlook.md#onedrive-folder-sync) to save selected new Outlook messages as `.eml` files if school policy allows it. You can also place an allowed Outlook download in the folder yourself.
-2. Go to **Settings → Outlook · Course mail → Choose OneDrive folder**. Select that local folder, optionally restrict senders, then choose **Start folder sync**. This reads existing files too. The app checks about every 20 seconds while open and awake and remembers your choice after a restart.
-3. Open **Notifications → Review** and compare each suggestion with the original. **Manage folder** changes filters or disconnects the folder. The app leaves files and your cloud flow alone.
+For manual setup, expand **Other options** in the OneDrive section. **Set up Power Automate** includes the bilingual configuration tool and both ZIP formats. **Choose OneDrive folder** lets you monitor a folder without opening Microsoft. See the [setup and troubleshooting guide](docs/outlook.md#onedrive-folder-sync) or [standalone downloads](integrations/power-automate/README.md).
 
 For a single notice, choose **Paste a course email** for local review without a Microsoft registration, a school connection or AI. Enter the course, section and original sent time. Paste only the new text. Choose **Find items** and check each suggestion. A dated task can be reviewed before a timetable is available.
 

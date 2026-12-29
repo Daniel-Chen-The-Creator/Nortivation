@@ -135,26 +135,31 @@ sh start.sh
 
 ## 把 Outlook 课程通知放进周计划
 
-桌面版 v0.15.0 在 Outlook 设置里内置了 Power Automate 模板和中英文配置工具。服务只监听本机的 `127.0.0.1:8765`。手机不能从这个地址访问电脑上的桌面应用。
+桌面版只监听本机的 `127.0.0.1:8765`。手机不能从这个地址访问电脑上的应用。
 
 ### 从 OneDrive 自动导入
 
-**电脑上只需选择一次文件夹并确认。** 无需另装 Python、运行脚本或给 Nortivation 注册 Microsoft 应用。要让 Outlook 自动把新邮件存进文件夹，需要先用学校账号配置一次 [Power Automate](https://make.powerautomate.com/)。学校必须允许使用对应连接器和本机同步。只选择允许存储和处理的课程通知。
+**v0.16.0 快速设置**　已有正常运行的流程可直接沿用。首次设置无需另装 Python、Node、运行脚本或给 Nortivation 注册微软应用。
 
-**在应用内配置**　打开 **Settings → Outlook · Course mail → 中文配置**。也可以点 **Set up Power Automate** 后切换 **English / 中文**。在学校 OneDrive 中创建私人文件夹，填云端路径和教师邮箱，点 **下载流程 ZIP**。**保存离线配置工具 (.html)** 会导出不含当前填写内容的双语工具。
+1. 打开 **Settings → Outlook · Course mail → Quick setup · 快速设置**，在电脑同步的学校 OneDrive 里选择或新建一个未共享的专用文件夹。建议设为“始终保留在此设备上”。
+2. 选择保存哪些新邮件，点 **继续前往微软**。能识别的网盘会自动填入路径。本机会开始检查该目录的 `.eml`，包括已有文件。已连接的目录会保留筛选和暂停状态。
+3. 在新开的 Edge 或 Chrome 窗口登录学校账号。助手会在能识别的 Power Automate 导入页自动选好流程包。首次如需绑定，请为 **Office 365 Outlook** 和 **OneDrive for Business** 选择同一学校账号并分别保存。保留 **Create as new**，点一次 **Import**，确认流程已开启。
 
-在 Power Automate 选 **My flows → Import → Import Package (Legacy)**，上传原 ZIP，选 **Create as new**，绑定同一学校账号的 Outlook 和 OneDrive 两个连接。导入后确认已启用，接着执行下方第 5 步。已有流程和已选目录可继续使用，无需重复导入。
+流程只保存 Outlook 明确标为无附件的收件箱新邮件原件。选择全部发件人也会保存私人邮件。请遵守学校的导入、连接器和数据政策。收到文件后，在 **Notifications → Review** 核对建议。若要停止云端保存，请在 Power Automate 中关闭流程。
 
-若学校要求使用解决方案，展开 **通用模板 · Legacy 和 Solutions** 下载对应 ZIP。两个通用包不限发件人，均只导出 Outlook 明确标为无附件的收件箱新邮件。只导入一个流程。详见[模板和权限说明](integrations/power-automate/README.md)。
+**更多选项**　未识别导入页、没有可用的浏览器或学校只允许 Solutions 时，可从 **更多选项 → 中文配置** 使用已有的中英文工具和两种流程包。自定义 ZIP 含邮箱筛选及目录，请妥善保管。两个通用包都不限发件人。详见[模板和权限说明](integrations/power-automate/README.md)。
 
-也可以手动搭建流程。
+<details>
+<summary>手动搭建流程（可选）</summary>
 
 1. 在学校 OneDrive 创建私有文件夹 `Nortivation-Inbox`。让 OneDrive 客户端把它同步到电脑，右键选“始终保留在此设备上”。不要选整个网盘或共享目录。
 2. 在 Power Automate 新建 **Automated cloud flow**，触发器选 **Office 365 Outlook → When a new email arrives (V3)**。选择实际收件文件夹，在 **From** 填教师或助教的完整邮箱，多个地址以英文分号分隔。建议先用自己的地址和无敏感信息的测试邮件验证。
 3. 导出会复制完整邮件，可能包含附件。建议加 **Condition**，仅当 **Has Attachments** 为 false 时继续。在该分支添加 **Office 365 Outlook → Export email (V2)**，**Message Id** 选触发器的 **Message Id**。避免选到 Internet Message Id。
 4. 添加 **OneDrive for Business → Create file**，选择刚建的文件夹。**File Name** 在表达式栏填 `concat(guid(), '.eml')`。**File Content** 选上一步 **Export email (V2)** 的二进制 **Body**。选成触发器的 HTML 正文会导致文件无法解析。保存流程并测试。
-5. 在 Nortivation 打开 **Settings → Outlook · Course mail → Choose OneDrive folder**，选本机同步目录，点 **Start folder sync**。默认检查该目录已有及新增的 `.eml`。可以添加课程或机会来源，仅处理符合规则的发件人和主题。应用内的 **Set up Power Automate** 随时可查。
+5. 在 Nortivation 打开 **Settings → Outlook · Course mail → Other options → Choose OneDrive folder**，选本机同步目录，点 **Start folder sync**。默认检查该目录已有及新增的 `.eml`。可以添加课程或机会来源，仅处理符合规则的发件人和主题。应用内的 **Set up Power Automate** 随时可查。
 6. 电脑唤醒且程序运行时约每 20 秒检查一次，关闭浏览器标签页也能继续。重新打开程序会补查。OneDrive 和云端流程可能有额外延迟。到 **Notifications → Review** 与原邮件逐条核对，确认后再加入本周计划。
+
+</details>
 
 **排查方法**　先检查 Power Automate 的运行历史，再确认本机文件夹里有可离线打开的 `.eml`，最后点 **Check now**。程序只读顶层的普通文件，跳过子目录、链接、超大文件、受保护或无法解析的内容。每个文件最多 8 MB，正文最多 48,000 字符。`.msg` 不能靠改后缀转换。没有识别到事项时可以手动粘贴必要文字。如果学校禁用云端流程，可在政策允许时手动放入从 Outlook 下载的 `.eml`。
 

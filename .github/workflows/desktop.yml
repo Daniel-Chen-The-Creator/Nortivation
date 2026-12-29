@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  VERSION: '0.15.0'
+  VERSION: '0.16.0'
   PYTHONUTF8: '1'
 
 jobs:
@@ -123,19 +123,19 @@ jobs:
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          ## Outlook course mail · Power Automate
+          ## Outlook → OneDrive · Quick setup
 
-          - Open Settings → Outlook · Course mail → Set up Power Automate. Switch between English and 中文, choose a private school OneDrive path and limit senders before downloading a flow ZIP. The setup tool and both ZIPs are bundled.
-          - Import one flow in Power Automate and bind Office 365 Outlook and OneDrive for Business with the same school account. Choose the synced folder in Nortivation. Existing folder users can keep their connection.
-          - The generic Legacy and Solutions ZIPs include all senders. Only new Inbox messages reported to have no attachments are exported as full .eml files. School policies apply. Turn off the cloud flow separately to stop exports.
+          - In Settings → Outlook · Course mail → Quick setup, choose a private synced school OneDrive folder and which new mail to save. No additional scripts or app registration.
+          - Sign in to your school account in a separate Edge or Chrome window. The helper prepares and attaches the flow package on recognized Power Automate import pages. You choose the Outlook and OneDrive connections and confirm Import. Other options includes manual setup.
+          - Keep an existing flow. School policies apply. New Inbox mail marked as having no attachments is saved in full. Stop cloud exports in Power Automate.
 
-          ## 中文配置
+          ## 中文快速设置
 
-          - 打开 Settings → Outlook · Course mail → 中文配置。可限定发件人、填写 OneDrive 云端目录、下载流程 ZIP 和保存双语离线工具。
-          - 在 Power Automate 只导入一个流程，绑定学校 Outlook 与 OneDrive 连接。在 Nortivation 选择对应本地同步目录。已有流程无需重复导入。
-          - 通用模板不限发件人，保存无附件标记的新邮件原件。请遵守学校政策。暂停本地读取不会停止云端保存。
+          - 打开 Settings → Outlook · Course mail → 快速设置，选择学校 OneDrive 中未共享的同步文件夹和邮件范围。
+          - 在独立的 Edge 或 Chrome 窗口登录。助手识别到微软导入页后自动选择流程包。首次连接请选同一学校账号，最后由你点 Import。已有流程不用重装。
+          - 仅保存 Outlook 标记为无附件的收件箱新邮件原件。请遵守学校规定。要停止云端保存，请在 Power Automate 中关闭流程。
 
-          [Setup guide · 导入指南](https://github.com/Daniel-Chen-The-Creator/Nortivation/blob/v0.15.0/integrations/power-automate/README.md)
+          [Setup guide · 使用指南](https://github.com/Daniel-Chen-The-Creator/Nortivation/blob/v0.16.0/integrations/power-automate/README.md)
 
           ## Update or install
 

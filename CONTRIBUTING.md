@@ -36,4 +36,14 @@ The browser check requires a free local port 8765. Quit any earlier copy normall
 
 The folder scenario replaces only the native chooser with a temporary directory. It runs the real local importer without a Microsoft app ID, checks that duplicates require a single review and verifies pause, resume, exact sender filtering, folder replacement and disconnect. Never point a test at a personal OneDrive or use real messages.
 
+For the guided upload, use the [Playwright Python](https://github.com/microsoft/playwright-python) version pinned in `desktop/requirements.txt`. The packaged application bundles the driver and its runtime. End users only need their installed Edge or Chrome and a synced folder. Source launches without the optional driver offer manual upload. In the same isolated development shell, set `CHROMIUM` to an installed Chromium or Chrome executable before running the checks below.
+
+```sh
+driver="$(python -c 'from nortivation.flow_assist import installed_driver; print(installed_driver())')"
+"$driver/node" checks/flow_portal.cjs "$driver/package" "$CHROMIUM"
+python -m checks.quick_setup
+```
+
+These checks use a local test portal with browser requests intercepted offline. They cover the process handoff, an untouched sign-in page, ambiguous and changed controls, one file attachment, cancellation, manual fallback and local delivery. They never create a flow or use a school account. Neither test adapter is packaged. Actual tenant permissions, connector setup and import require verification by the account holder.
+
 For native installers use [the desktop guide](README.md#build-and-verify-the-installers) and an isolated runner for each target. The build accepts only explicit public [Outlook build settings](docs/outlook.md#select-the-registration-for-a-build-or-one-computer). The smoke check starts the installed app with a preselected temporary folder and no Python on its search path. It verifies imports, restart, deduplication and disconnect without initiating sign-in. Keep publication and updater commands out of verification runs.
