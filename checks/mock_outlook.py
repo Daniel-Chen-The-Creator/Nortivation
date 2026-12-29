@@ -1,4 +1,4 @@
-"""Offline dependency replacements used only by checks/browser.py, never packaged."""
+"""Offline dependency replacements used only by browser checks, never packaged."""
 
 import os
 import runpy
@@ -18,6 +18,34 @@ def main():
     ):
         raise SystemExit("Use the isolated browser check.")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+    if (Path.home() / "quick-fixture").is_file():
+        from nortivation import flow_assist, flow_setup, mail_picker
+
+        home = Path.home()
+        drive = home / "OneDrive-private@example.edu"
+        choices = {
+            "cancel": "",
+            "other": str(home / "Unrecognized"),
+            "school": str(drive / "Courses" / "收件箱"),
+        }
+        command = flow_assist.command
+
+        def test_browser():
+            if (home / "no-browser").exists():
+                raise FileNotFoundError
+            node, script, _ = command()
+            return [node, script, str(Path(__file__).with_name("mock_portal.cjs"))]
+
+        def choose():
+            return choices[(home / "pick").read_text("utf-8")]
+
+        with (
+            patch.object(mail_picker, "choose", side_effect=choose),
+            patch.object(flow_setup, "roots", return_value=[(drive, True)]),
+            patch.object(flow_assist, "command", side_effect=test_browser),
+        ):
+            runpy.run_module("run", run_name="__main__")
+        return
     if (Path.home() / "folder-fixture").exists():
         from nortivation import mail_picker
 

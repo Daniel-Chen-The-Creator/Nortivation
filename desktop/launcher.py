@@ -9,7 +9,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-VERSION = "0.15.0"
+VERSION = "0.16.0"
 HOST, PORT = "127.0.0.1", 8765
 URL = f"http://{HOST}:{PORT}"
 
@@ -246,6 +246,10 @@ def check_mail_runtime(probe):
 
     import certifi
     import msal
+
+    from nortivation import flow_assist
+
+    flow_assist.check_runtime()
 
     if not callable(filedialog.askdirectory):
         raise RuntimeError("The native folder dialog is missing")

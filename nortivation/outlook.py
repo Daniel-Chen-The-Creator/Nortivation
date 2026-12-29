@@ -13,11 +13,20 @@ from zipfile import BadZipFile, ZipFile
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, StrictBool, ValidationError, model_validator
 
 from . import connections as conn
+from . import (
+    flow_assist,
+    flow_setup,
+    mail_digest,
+    mail_folder,
+    mail_picker,
+    mail_summary,
+    mail_sync,
+    updates,
+)
 from . import mail_auth as auth
-from . import mail_digest, mail_folder, mail_picker, mail_summary, mail_sync, updates
 from . import mail_extract as extract
 from . import mail_graph as graph
 from . import mail_store as mail
@@ -110,6 +119,22 @@ class FolderAction(FolderTarget):
     confirm: bool = False
 
 
+class FlowStart(FolderTarget):
+    selection: str = Field(pattern=r"^[0-9a-f]{24}$")
+    cloudPath: str = Field(min_length=2, max_length=350)
+    senders: list[str] = Field(max_length=40)
+    scope: Literal["selected", "all"]
+    confirm: StrictBool
+    confirmAll: StrictBool = False
+
+    @model_validator(mode="after")
+    def validate_scope(self):
+        if not self.confirm or self.confirmAll != (self.scope == "all"):
+            raise ValueError
+        self.senders = flow_setup.addresses(self.senders, self.confirmAll)
+        return self
+
+
 class Clear(Workspace):
     folderVersion: str = Field(default="", max_length=24)
 
@@ -155,14 +180,36 @@ _selection = None
 
 @router.post("/folder/pick")
 def pick_folder(data: FolderTarget):
+    return choose_folder(data, assistant=False)
+
+
+@router.post("/power-automate/pick")
+def pick_flow_folder(data: FolderTarget):
+    """Suggest a cloud name only after an explicit request to set up a flow."""
+    return choose_folder(data, assistant=True)
+
+
+def choose_folder(data, *, assistant):
     global _selection
     with db() as s:
-        check_folder(mail.workspace(s), data.version, required=False)
+        box = mail.workspace(s)
+        check_folder(box, data.version, required=False)
+        existing = box.get("folder") if assistant else None
     try:
-        chosen = mail_picker.choose()
-        if not chosen:
-            return None
-        selected = mail_folder.location(chosen)
+        if existing:
+            selected = {key: existing[key] for key in ("path", "identity")}
+            mail_folder.verify(selected)
+        else:
+            chosen = mail_picker.choose()
+            if not chosen:
+                return None
+            selected = mail_folder.location(chosen)
+        if assistant:
+            hint = flow_setup.suggest(Path(selected["path"]))
+    except flow_setup.InvalidFolder:
+        raise HTTPException(
+            422, "Choose a private subfolder in your school OneDrive."
+        ) from None
     except mail_picker.Unavailable:
         raise HTTPException(
             409, "Finish the open folder dialog or restart the installed desktop app."
@@ -175,23 +222,103 @@ def pick_folder(data: FolderTarget):
         check_folder(mail.workspace(s), data.version, required=False)
     token = secrets.token_hex(12)
     with _picker_lock:
-        _selection = (token, data.version, time.monotonic() + 600, selected)
-    return {"selection": token, "name": mail_folder.label(selected)}
+        _selection = (token, data.version, time.monotonic() + 600, selected, assistant)
+    result = {"selection": token, "name": mail_folder.label(selected)}
+    if assistant:
+        result.update(cloudPath=hint, existing=bool(existing))
+    return result
 
 
-def take_selection(data):
+def take_selection(data, *, assistant=False):
     global _selection
     with _picker_lock:
         if _selection:
-            token, version, until, selected = _selection
+            token, version, until, selected, purpose = _selection
             if (
                 token == data.selection
                 and version == data.version
+                and purpose == assistant
                 and time.monotonic() < until
             ):
                 _selection = None
                 return selected
     raise HTTPException(409, "Choose the folder again to confirm this selection.")
+
+
+def flow_folder_current(version):
+    # Sign-in can take minutes. Never upload for a stale folder selection.
+    with db() as s:
+        box = mail.workspace(s)
+        if mail_folder.revision(box) != version or not box.get("folder"):
+            return False
+        directory = box["folder"]
+    try:
+        mail_folder.verify(directory)
+    except (OSError, mail_folder.Issue):
+        return False
+    return True
+
+
+@router.post("/power-automate/start")
+def start_flow(data: FlowStart):
+    selected = take_selection(data, assistant=True)
+    try:
+        mail_folder.verify(selected)
+        dest = flow_setup.target(Path(selected["path"]), data.cloudPath)
+    except (flow_setup.InvalidFolder, OSError, mail_folder.Issue):
+        raise HTTPException(409, "Choose the same OneDrive folder again.") from None
+    try:
+        package = flow_setup.package(FLOW_FILES, dest, data.senders)
+    except (OSError, ValueError, BadZipFile):
+        raise HTTPException(
+            503, "Reinstall Nortivation to restore its flow template."
+        ) from None
+    try:
+        session = flow_assist.reserve()
+    except flow_assist.Busy:
+        raise HTTPException(
+            409, "Finish or close the open setup window first."
+        ) from None
+    try:
+        with db() as s:
+            box = mail.workspace(s)
+            check_folder(box, data.version, required=False)
+            if not box.get("folder"):
+                mail_folder.configure(box, selected, [])
+            # Never replace an existing folder, its rules, pause state or evidence.
+            version = mail_folder.revision(box)
+        mail_folder.wake.set()
+        session.start(version, package, flow_folder_current)
+    except Exception:
+        session.close()
+        session.done.set()
+        raise
+    # If the managed browser is unavailable, the same package can be saved
+    # manually. It lives only in this private, no-store setup response.
+    return dict(
+        **session.view(),
+        version=version,
+        fallback=base64.b64encode(package).decode("ascii"),
+    )
+
+
+def flow_session(data):
+    session = flow_assist.current()
+    if not session or session.id != data.id:
+        raise HTTPException(409, "Setup has ended.")
+    return session
+
+
+@router.post("/power-automate/status")
+def flow_status(data: Target):
+    return flow_session(data).view()
+
+
+@router.post("/power-automate/close")
+def close_flow(data: Target):
+    session = flow_session(data)
+    session.close()
+    return session.view()
 
 
 @router.post("/folder/settings")
@@ -222,6 +349,7 @@ def configure_folder(data: FolderSettings):
         box = mail.workspace(s)
         check_folder(box, data.version, required=False)
         mail_folder.configure(box, selected, rules)
+    flow_assist.invalidate(data.version)
     mail_folder.wake.set()
     return True
 
@@ -242,6 +370,8 @@ def control_folder(data: FolderAction):
                 return {"status": "busy"}
         else:
             mail_folder.pause(box, data.action == "pause")
+    if data.action != "sync":
+        flow_assist.invalidate(data.version)
     mail_folder.wake.set()
     return {"status": "requested"}
 
@@ -734,5 +864,6 @@ def clear(data: Clear):
         mail.clear_sources(s, include_paste=True)
         if s.outlook.get("connection"):
             s.outlook["paused"] = True
+    flow_assist.invalidate(data.folderVersion)
     mail_folder.wake.set()
     return True

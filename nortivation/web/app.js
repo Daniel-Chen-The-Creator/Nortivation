@@ -73,6 +73,7 @@ function toast(msg) {
 }
 async function api(path, body, raw = false) {
   const opts = { headers: { "X-Nortivation": "1" } };
+  if (path === "outlook/power-automate/close") opts.keepalive = true;
   if (body !== undefined) {
     opts.method = "POST";
     opts.body = body instanceof Blob ? body : JSON.stringify(body);

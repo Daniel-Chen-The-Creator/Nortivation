@@ -306,3 +306,124 @@
   font-size: 12px;
   font-weight: 550;
 }
+.mailUI [data-act="mail-folder-quick"] {
+  min-height: 38px;
+  white-space: normal;
+}
+#quickSetup,
+#quickMail,
+.quickScope {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+#quickSetup [hidden] {
+  display: none;
+}
+#quickSetup p {
+  margin: 0;
+}
+#quickSetup #quickLocal {
+  padding: 10px 12px;
+  background: #f4f6fa;
+  border-radius: 10px;
+}
+#quickSetup #quickLocal.hasFiles {
+  color: #196655;
+  background: #eaf6f3;
+}
+#quickSetup .text {
+  min-height: 32px;
+  white-space: normal;
+}
+.quickHead b {
+  font-size: 16px;
+}
+.quickFolder {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 12px;
+  padding: 12px;
+  background: #f4f8ff;
+  color: #275190;
+}
+.quickFolder div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.quickScope {
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.quickScope legend {
+  padding: 0 0 8px;
+  font-weight: 630;
+}
+.quickScope label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  border: 1px solid #dce0ec;
+  padding: 11px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.quickScope label:hover {
+  border-color: #9a93ed;
+}
+.quickScope label:has(:checked) {
+  color: #4134bd;
+  background: #f6f5ff;
+  border-color: var(--purple);
+}
+.quickScope input[type="radio"] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--purple);
+}
+.quickWarning {
+  color: #754313;
+  background: #fff5e0;
+  border-radius: 9px;
+  padding: 9px 12px;
+}
+.quickNote {
+  color: #515a73;
+}
+#quickContinue {
+  min-height: 42px;
+}
+#quickContinue:disabled {
+  color: #626b82;
+  background: #eff1f7;
+}
+.quickStage {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  background: #f4f8ff;
+  border-radius: 12px;
+}
+.quickStage b {
+  color: #275190;
+  font-size: 15px;
+}
+.quickSteps {
+  margin: 0;
+  padding-left: 20px;
+}
+.quickSteps li + li {
+  margin-top: 6px;
+}
+.quickSteps li::marker {
+  color: var(--purple);
+  font-weight: 650;
+}

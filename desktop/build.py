@@ -83,6 +83,32 @@ def notices():
                     out.write(path.read_text(encoding="utf-8", errors="replace") + "\n")
 
 
+def flow_runtime():
+    """Package the official Playwright driver, not a browser or a user profile."""
+    package = metadata.distribution("playwright")
+    base = Path("playwright/driver")
+    node = base / ("node.exe" if os.name == "nt" else "node")
+    yield "--add-binary", package.locate_file(node), "flow-runtime"
+    yield "--add-data", ROOT / "desktop/flow_portal.cjs", "desktop"
+    # Use the wheel's inventory. A developer may also have downloaded browsers
+    # or created files in this directory that must never be redistributed.
+    for path in package.files or ():
+        if not path.is_relative_to(base):
+            continue
+        relative = path.relative_to(base)
+        if relative.as_posix() in {
+            "LICENSE",
+            "package/LICENSE",
+            "package/NOTICE",
+            "package/ThirdPartyNotices.txt",
+            "package/package.json",
+            "package/browsers.json",
+            "package/index.js",
+        } or relative.is_relative_to("package/lib"):
+            dest = (Path("flow-runtime") / relative.parent).as_posix()
+            yield "--add-data", package.locate_file(path), dest
+
+
 def freeze():
     BUILD.mkdir(parents=True, exist_ok=True)
     registration = write_registration(BUILD, os.environ)
@@ -173,6 +199,8 @@ def freeze():
         )
         args += ["--version-file", info]
     # Explicit allowlist. Do not recursively copy the user's project or data folder.
+    for kind, src, dest in flow_runtime():
+        args += [kind, f"{src}:{dest}"]
     for src, dest in [
         (ROOT / "examples/timetable.csv", "examples"),
         (ROOT / "LICENSE", "."),
@@ -204,6 +232,7 @@ def freeze():
                 "outlook.js",
                 "outlook.css",
                 "power-automate.js",
+                "flow-quick.js",
                 "power-automate.css",
                 "inter.woff2",
                 "Inter-LICENSE.txt",
