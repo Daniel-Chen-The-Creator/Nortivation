@@ -1,5 +1,6 @@
 """Maintainer tool. Derive the Legacy package from the editable solution flow."""
 
+import base64
 import json
 from datetime import datetime
 from pathlib import Path
@@ -139,6 +140,27 @@ def build():
             info.create_system = 0
             info.external_attr = 0x20
             package.writestr(info, json.dumps(data, indent=2), ZIP_DEFLATED)
+
+    # Keep the optional configurator self-contained. No fetch, cookies or server.
+    solution = (ROOT / f"{BASE}-Solution.zip").read_bytes()
+    payload = {
+        "legacy": files,
+        "solution": base64.b64encode(solution).decode("ascii"),
+    }
+    page = ROOT / "Nortivation-Power-Automate.html"
+    prefix, rest = page.read_text(encoding="utf-8").split(
+        '<script type="application/json" id="package">'
+    )
+    _, suffix = rest.split("</script>", 1)
+    data = json.dumps(payload, separators=(",", ":")).replace("<", r"\u003c")
+    page.write_text(
+        prefix
+        + '<script type="application/json" id="package">\n      '
+        + data
+        + "\n    </script>"
+        + suffix,
+        encoding="utf-8",
+    )
 
 
 if __name__ == "__main__":

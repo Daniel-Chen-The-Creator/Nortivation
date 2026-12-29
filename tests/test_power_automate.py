@@ -1,5 +1,6 @@
 """Offline contracts for the two import formats. No tenant or credentials required."""
 
+import base64
 import json
 import runpy
 import unittest
@@ -18,6 +19,23 @@ EXPORT = "Export_email_(V2)"
 
 
 class PowerAutomateTests(unittest.TestCase):
+    def test_offline_page_embeds_only_the_distributed_packages(self):
+        html = (ROOT / "Nortivation-Power-Automate.html").read_text(encoding="utf-8")
+        _, data = html.split('<script type="application/json" id="package">')
+        bundled = json.loads(data.split("</script>", 1)[0])
+        self.assertEqual(set(bundled), {"legacy", "solution"})
+        self.assertIn("connect-src 'none'", html)
+        self.assertNotIn("<script src=", html)
+        with ZipFile(ROOT / f"{BASE}.zip") as package:
+            self.assertEqual(
+                bundled["legacy"],
+                {name: json.loads(package.read(name)) for name in package.namelist()},
+            )
+        self.assertEqual(
+            base64.b64decode(bundled["solution"], validate=True),
+            (ROOT / f"{BASE}-Solution.zip").read_bytes(),
+        )
+
     def check_package(self, package, names):
         self.assertIsNone(package.testzip())
         self.assertCountEqual(package.namelist(), names)
