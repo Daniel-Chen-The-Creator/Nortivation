@@ -156,6 +156,38 @@ async function run() {
     assert.deepEqual(states, ["signin", "review"]);
     assert.equal(await page.evaluate(() => window.events), 1);
     assert.equal(await page.evaluate(() => window.finalClicked), undefined);
+    markup =
+      head + '<button onclick="window.finalClicked=true">Upload</button>';
+    await page.goto(url);
+    const reUsed = await uploadControl(page);
+    assert(reUsed.button);
+    await reUsed.button.evaluate((el) => {
+      el.innerText = "Import";
+      el.setAttribute("aria-label", "Upload");
+    });
+    assert.equal(await deliver(page, reUsed, zip()), false);
+    assert.equal(await page.evaluate(() => window.finalClicked), undefined);
+    markup =
+      head +
+      `<button onclick="setTimeout(() => {
+        const input = document.createElement('input');
+        input.type='file'; input.accept='.zip'; document.body.append(input);
+        input.click();
+      }, 250)">Upload</button>`;
+    await page.goto(url);
+    const delayed = await uploadControl(page);
+    assert(delayed.button);
+    let cancelled = false;
+    page.once("filechooser", () => {
+      cancelled = true;
+    });
+    assert.equal(await deliver(page, delayed, zip(), () => cancelled), false);
+    assert(cancelled);
+    assert.equal(await page.evaluate(() => window.events), 0);
+    assert.equal(await page.evaluate(() => window.finalClicked), undefined);
+    console.log(
+      "Verified changed button labels and cancellation during the chooser.",
+    );
     markup = base;
     const aborted = [];
     let stop = false;

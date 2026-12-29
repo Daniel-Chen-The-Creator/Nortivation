@@ -138,7 +138,9 @@ class Session:
     def _exchange(self, proc, package, valid):
         sent = False
         while raw := proc.stdout.readline(64):
-            msg = raw.decode("ascii", errors="ignore").strip()
+            if not raw.endswith(b"\n"):
+                raise ValueError
+            msg = raw.removesuffix(b"\n").removesuffix(b"\r").decode("ascii")
             if msg == "ready":
                 if sent or not valid(self.version):
                     self.close()
@@ -155,6 +157,9 @@ class Session:
                     if self.cancelled:
                         return
                     if msg == "review" and not sent:
+                        continue
+                    if self.state == "review":
+                        # A timeout after delivery must never prompt a second upload.
                         continue
                     self.state = msg
             else:

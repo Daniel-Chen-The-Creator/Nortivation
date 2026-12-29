@@ -132,3 +132,18 @@ class Portal(unittest.TestCase):
         self.assertTrue(session.done.wait(3))
         self.child.stdin.write.assert_called_once()
         self.assertEqual(session.view()["status"], "cancelled")
+
+    def test_only_exact_readiness_and_no_reupload_after_late_expiry(self):
+        for raw in [b"ready", b" ready\n", b"re\xffady\n", b"ready\x00\n"]:
+            self.driver(raw)
+            session = assistant.reserve()
+            session.start("v1", b"fixture", lambda _: True)
+            self.assertTrue(session.done.wait(3))
+            self.child.stdin.write.assert_not_called()
+            self.assertEqual(session.view()["status"], "manual")
+        self.driver(b"signin\r\nready\r\nreview\r\nexpired\r\n")
+        session = assistant.reserve()
+        session.start("v1", b"fixture", lambda _: True)
+        self.assertTrue(session.done.wait(3))
+        self.child.stdin.write.assert_called_once()
+        self.assertEqual(session.view()["status"], "handedOff")

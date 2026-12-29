@@ -12,7 +12,7 @@ const environmentHome =
 const uploadLabel =
   /^(?:Upload(?: package)?|上传(?:包|程序包)?|上傳(?:套件|封裝)?)$/i;
 const titleLabel =
-  /^(?:Import (?:a )?package(?: \(legacy\))?|Import a flow|导入(?:流|包|程序包)(?:[（(].*[）)])?|匯入(?:流程|套件|封裝))$/i;
+  /^(?:Import (?:a )?package(?: \(legacy\))?|Import a flow|(?:导入(?:流|包|程序包)|匯入(?:流程|套件|封裝))\s*(?:[（(](?:旧版|舊版|传统|傳統|legacy)[）)])?)$/i;
 
 function portalPath(url) {
   try {
@@ -101,18 +101,53 @@ async function uploadControl(page) {
   return (await current(page, handle)) ? { button: handle } : null;
 }
 
-async function deliver(page, control, buffer) {
+async function clickUpload(page, button, stopped) {
+  if (
+    !(await current(page, button)) ||
+    !(await button.isVisible()) ||
+    stopped()
+  )
+    return false;
+  // A single-page app may reuse an Upload button for Import. Validate and click
+  // the exact element in the same DOM task, without actionability retries.
+  return button.evaluate(
+    (el, args) => {
+      const match = new RegExp(args.label, "i");
+      const text = el.innerText?.replace(/\s+/g, " ").trim() || "";
+      const name = (el.getAttribute("aria-label") || text).trim();
+      if (
+        !el.isConnected ||
+        window.top !== window ||
+        location.origin !== args.host ||
+        !new RegExp(args.path, "i").test(location.pathname) ||
+        el.disabled ||
+        el.closest('a[href], [aria-disabled="true"], [inert]') ||
+        (el.form && el.type !== "button") ||
+        !match.test(name) ||
+        (text && !match.test(text))
+      )
+        return false;
+      el.click();
+      return true;
+    },
+    { host: origin, path: importPath.source, label: uploadLabel.source },
+  );
+}
+
+async function deliver(page, control, buffer, stopped = () => false) {
   let input = control.input;
   if (control.button) {
-    if (!(await current(page, control.button))) return false;
-    const [chooser] = await Promise.all([
-      page.waitForEvent("filechooser", { timeout: 4500 }),
-      control.button.click({ timeout: 2500 }),
-    ]);
+    if (stopped()) return false;
+    const waiting = page
+      .waitForEvent("filechooser", { timeout: 4500 })
+      .catch(() => null);
+    if (!(await clickUpload(page, control.button, stopped))) return false;
+    const chooser = await waiting;
+    if (!chooser || stopped()) return false;
     if (chooser.page() !== page || chooser.isMultiple()) return false;
     input = chooser.element();
   }
-  if (!(await eligible(page, input))) return false;
+  if (stopped() || !(await eligible(page, input)) || stopped()) return false;
   await input.setInputFiles(
     {
       name: "Nortivation-Outlook-OneDrive-Custom.zip",
@@ -155,7 +190,7 @@ async function assist(page, obtain, progress, stopped) {
         const buffer = await obtain();
         if (!buffer || stopped()) return;
         try {
-          const sent = await deliver(page, control, buffer);
+          const sent = await deliver(page, control, buffer, stopped);
           progress(sent ? "review" : "manual");
         } finally {
           buffer.fill(0);
