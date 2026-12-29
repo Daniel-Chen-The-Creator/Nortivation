@@ -24,3 +24,24 @@ jobs:
       - run: node --input-type=module --check < nortivation/web/flow-quick.js
       - run: node --check desktop/flow_portal.cjs
       - run: node --check checks/flow_portal.cjs
+      - run: node --check checks/mock_portal.cjs
+  quick-setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies and the desktop Playwright driver
+        run: python -m pip install -r requirements-dev.txt "$(grep '^playwright==' desktop/requirements.txt)"
+      - name: Exercise isolated browser handoff and local folder sync offline
+        run: |
+          set -euo pipefail
+          export CHROMIUM="$(command -v google-chrome)"
+          test -x "$CHROMIUM"
+          driver="$(python -c 'from nortivation.flow_assist import installed_driver; print(installed_driver())')"
+          "$driver/node" checks/flow_portal.cjs "$driver/package" "$CHROMIUM"
+          python -m checks.quick_setup
