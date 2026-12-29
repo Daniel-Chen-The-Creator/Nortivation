@@ -135,13 +135,17 @@ sh start.sh
 
 ## 把 Outlook 课程通知放进周计划
 
-桌面版 v0.14.0 已内置 OneDrive 文件夹同步。服务只监听本机的 `127.0.0.1:8765`。窄屏界面适合小窗口，手机不能直接访问电脑上的这个地址。不要把服务暴露到校园网或公网。
+桌面版 v0.15.0 在 Outlook 设置里内置了 Power Automate 模板和中英文配置工具。服务只监听本机的 `127.0.0.1:8765`。手机不能从这个地址访问电脑上的桌面应用。
 
 ### 从 OneDrive 自动导入
 
 **电脑上只需选择一次文件夹并确认。** 无需另装 Python、运行脚本或给 Nortivation 注册 Microsoft 应用。要让 Outlook 自动把新邮件存进文件夹，需要先用学校账号配置一次 [Power Automate](https://make.powerautomate.com/)。学校必须允许使用对应连接器和本机同步。只选择允许存储和处理的课程通知。
 
-**[直接下载流程模板和中文配置页](integrations/power-automate/README.md)**。推荐在离线配置页填好教师邮箱和私人目录后下载 ZIP。在 Power Automate 绑定学校 Outlook 与 OneDrive 两个连接，导入后直接执行下方第 5 步。两个通用 ZIP 默认覆盖所有发件人的收件箱新邮件，只跳过 Outlook 标记为带附件的邮件。两种导入格式只选一种。
+**在应用内配置**　打开 **Settings → Outlook · Course mail → 中文配置**。也可以点 **Set up Power Automate** 后切换 **English / 中文**。在学校 OneDrive 中创建私人文件夹，填云端路径和教师邮箱，点 **下载流程 ZIP**。**保存离线配置工具 (.html)** 会导出不含当前填写内容的双语工具。
+
+在 Power Automate 选 **My flows → Import → Import Package (Legacy)**，上传原 ZIP，选 **Create as new**，绑定同一学校账号的 Outlook 和 OneDrive 两个连接。导入后确认已启用，接着执行下方第 5 步。已有流程和已选目录可继续使用，无需重复导入。
+
+若学校要求使用解决方案，展开 **通用模板 · Legacy 和 Solutions** 下载对应 ZIP。两个通用包不限发件人，均只导出 Outlook 明确标为无附件的收件箱新邮件。只导入一个流程。详见[模板和权限说明](integrations/power-automate/README.md)。
 
 也可以手动搭建流程。
 

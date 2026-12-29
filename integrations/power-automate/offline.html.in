@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>Nortivation · Power Automate</title>
+    <style>
+      body {
+        margin: 0;
+        font:
+          15px/1.55 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          "PingFang SC",
+          "Microsoft YaHei",
+          "Noto Sans CJK SC",
+          sans-serif;
+        color: #20243a;
+        background: #f7f8fc;
+      }
+      header {
+        background: white;
+        border-bottom: 1px solid #dfe3ef;
+      }
+      .wrap {
+        width: min(1050px, 100% - 56px);
+        margin: auto;
+      }
+      .brand,
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .bar {
+        justify-content: space-between;
+        min-height: 72px;
+      }
+      .brand {
+        font:
+          bold 21px/1.2 Arial,
+          sans-serif;
+        letter-spacing: -0.6px;
+      }
+      #localOnly {
+        color: #246c5b;
+        font-size: 13px;
+      }
+      #localOnly::before {
+        content: "";
+        display: inline-block;
+        margin-right: 7px;
+        width: 7px;
+        height: 7px;
+        background: #219275;
+        border-radius: 50%;
+      }
+      main {
+        padding: 35px 0 38px;
+      }
+      .wrap .flowBox,
+      .wrap .flowHelp {
+        background: white;
+        border: 1px solid #e0e3ef;
+        padding: 25px;
+        border-radius: 17px;
+      }
+      .wrap .flowGrid {
+        gap: 24px;
+      }
+      .wrap .flowGrid p {
+        line-height: 1.65;
+        font-size: 13.5px;
+      }
+      .wrap p.flowIntro {
+        margin: 9px 0 22px;
+      }
+      @media (max-width: 815px) {
+        .wrap {
+          width: min(610px, 100% - 36px);
+        }
+        main {
+          padding-top: 23px;
+        }
+      }
+      @media (max-width: 520px) {
+        .wrap {
+          width: calc(100% - 28px);
+        }
+        .bar {
+          min-height: 60px;
+        }
+        .brand {
+          font-size: 19px;
+        }
+        .wrap .flowBox,
+        .wrap .flowHelp {
+          padding: 18px 15px;
+        }
+      }
+      /* FLOW_STYLES */
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <svg aria-hidden="true" width="34" height="34" viewBox="0 0 40 40">
+            <rect width="40" height="40" rx="12" fill="#5448eb" />
+            <path d="M8 29V12l6-3v17z" fill="#d4d3ff" />
+            <path d="M14 9l12 14v8L14 17z" fill="white" />
+            <path d="M26 14l6-3v17l-6 3z" fill="#d4d3ff" />
+          </svg>
+          Nortivation
+        </div>
+        <span id="localOnly"></span>
+      </div>
+    </header>
+    <main class="wrap">
+      <noscript
+        >请用启用 JavaScript 的浏览器打开此文件。 Open this file in a browser with JavaScript
+        enabled.</noscript
+      >
+      <div id="flowSetup"></div>
+    </main>
+    <script type="application/json" id="package">
+      FLOW_RESOURCES
+    </script>
+    <script>
+      "use strict";
+      /* FLOW_SCRIPT */
+      mountPowerAutomate(
+        document.querySelector("#flowSetup"),
+        JSON.parse(document.querySelector("#package").textContent),
+        { language: document.documentElement.lang },
+      );
+    </script>
+  </body>
+</html>

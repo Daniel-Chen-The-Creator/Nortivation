@@ -1,10 +1,15 @@
 """Local, explicitly reviewed course mail. No mailbox content in /api/state."""
 
+import base64
+import json
 import secrets
 import threading
 import time
 from datetime import date, datetime
+from io import BytesIO
+from pathlib import Path
 from typing import Literal
+from zipfile import BadZipFile, ZipFile
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -107,6 +112,36 @@ class FolderAction(FolderTarget):
 
 class Clear(Workspace):
     folderVersion: str = Field(default="", max_length=24)
+
+
+FLOW_FILES = Path(__file__).resolve().parent.parent / "integrations" / "power-automate"
+
+
+@router.post("/power-automate")
+def power_automate(data: Model):
+    """Send only bundled public resources. Sender and path edits stay in the browser."""
+    try:
+        standard = (FLOW_FILES / "Nortivation-Outlook-OneDrive.zip").read_bytes()
+        solution = (
+            FLOW_FILES / "Nortivation-Outlook-OneDrive-Solution.zip"
+        ).read_bytes()
+        tool = (FLOW_FILES / "Nortivation-Power-Automate.html").read_text(
+            encoding="utf-8"
+        )
+        with ZipFile(BytesIO(standard)) as archive:
+            legacy = {
+                name: json.loads(archive.read(name)) for name in archive.namelist()
+            }
+        return {
+            "legacy": legacy,
+            "standard": base64.b64encode(standard).decode("ascii"),
+            "solution": base64.b64encode(solution).decode("ascii"),
+            "tool": tool,
+        }
+    except (OSError, BadZipFile, ValueError):
+        raise HTTPException(
+            503, "Power Automate files unavailable. Reinstall Nortivation."
+        ) from None
 
 
 def check_folder(box, version, *, required=True):

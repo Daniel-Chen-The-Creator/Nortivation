@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  VERSION: '0.14.0'
+  VERSION: '0.15.0'
   PYTHONUTF8: '1'
 
 jobs:
@@ -123,24 +123,28 @@ jobs:
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          ## What's new
+          ## Outlook course mail · Power Automate
 
-          - Open Settings → Outlook · Course mail → Choose OneDrive folder. Select a private synced folder and choose Start folder sync. The desktop app checks for new .eml files while running. No separate Python, script or Microsoft app ID is needed in Nortivation.
-          - To save new Outlook messages automatically, first set up a school-approved Power Automate flow. You can also drop an exported .eml into the folder yourself. See the [OneDrive setup guide](https://github.com/Daniel-Chen-The-Creator/Nortivation/blob/v0.14.0/docs/outlook.md#onedrive-folder-sync).
-          - Review each suggestion before adding it to your week. Set optional sender filters, pause or resume, and see which files were skipped. Your selected folder and duplicate checks survive a restart.
-          - On desktop v0.11.0 or later, save your work, pause the timer and open Settings → Desktop updates to install and restart.
+          - Open Settings → Outlook · Course mail → Set up Power Automate. Switch between English and 中文, choose a private school OneDrive path and limit senders before downloading a flow ZIP. The setup tool and both ZIPs are bundled.
+          - Import one flow in Power Automate and bind Office 365 Outlook and OneDrive for Business with the same school account. Choose the synced folder in Nortivation. Existing folder users can keep their connection.
+          - The generic Legacy and Solutions ZIPs include all senders. Only new Inbox messages reported to have no attachments are exported as full .eml files. School policies apply. Turn off the cloud flow separately to stop exports.
 
-          ## Install Nortivation
+          ## 中文配置
 
-          Python and the planner dependencies are built in. Choose one installer below.
+          - 打开 Settings → Outlook · Course mail → 中文配置。可限定发件人、填写 OneDrive 云端目录、下载流程 ZIP 和保存双语离线工具。
+          - 在 Power Automate 只导入一个流程，绑定学校 Outlook 与 OneDrive 连接。在 Nortivation 选择对应本地同步目录。已有流程无需重复导入。
+          - 通用模板不限发件人，保存无附件标记的新邮件原件。请遵守学校政策。暂停本地读取不会停止云端保存。
 
-          - **Mac with an Apple chip (M series)** — open the Apple Silicon DMG and drag Nortivation into Applications.
-          - **Mac with an Intel processor** — use the Intel DMG and drag Nortivation into Applications.
+          [Setup guide · 导入指南](https://github.com/Daniel-Chen-The-Creator/Nortivation/blob/v0.15.0/integrations/power-automate/README.md)
+
+          ## Update or install
+
+          Desktop v0.11.0 and later check for updates automatically. Save your work, pause the timer and use Settings → Desktop updates to install and restart. Python is included.
+
+          - **Mac** — open the Apple Silicon (M series) or Intel DMG and drag Nortivation into Applications.
           - **Windows x64** — run the Setup EXE, then open Nortivation from Start.
 
-          Quit the previous local server before opening the app. Your planner opens in your default browser. Minimize the small Nortivation window to keep reminders active. Choose Quit to stop. Account integrations are optional and require your own setup.
-
-          These community builds have no Apple Developer ID notarization or Windows publisher certificate. Your OS may warn or block launch. Check the source and SHA256SUMS.txt before installing. The source archives are intended for development.
+          Quit any previous local server first. These builds have no Apple Developer ID notarization or Windows publisher certificate. The OS may warn or block launch. Verify the source and SHA256SUMS.txt before installing.
           NOTES
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Nortivation v$VERSION · Desktop installers" --notes-file "$RUNNER_TEMP/notes.md" \

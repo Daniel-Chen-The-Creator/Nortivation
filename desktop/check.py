@@ -1,5 +1,6 @@
 """Install the produced artifact and exercise the bundled server with a temporary profile."""
 
+import base64
 import http.client
 import io
 import json
@@ -150,6 +151,16 @@ def check(path, home):
         assert request("/api/coach")["picks"] == []
         inbox = request("/api/outlook/overview", {})
         assert not inbox["connected"] and not inbox["items"]
+        kit = request("/api/outlook/power-automate", {})
+        flow_dir = ROOT / "integrations" / "power-automate"
+        for kind, suffix in [("standard", ""), ("solution", "-Solution")]:
+            source = flow_dir / f"Nortivation-Outlook-OneDrive{suffix}.zip"
+            assert base64.b64decode(kit[kind], validate=True) == source.read_bytes()
+        assert kit["tool"] == (flow_dir / "Nortivation-Power-Automate.html").read_text(
+            encoding="utf-8"
+        )
+        assert kit["legacy"]["manifest.json"]["schema"] == "1.0"
+        print("Verified bundled Power Automate ZIPs and offline configuration tool.")
         if os.environ.get("NORTIVATION_BUILD_OUTLOOK_CLIENT_ID"):
             assert inbox["configured"]
             assert inbox["personal"] == (
@@ -182,6 +193,8 @@ def check(path, home):
             "/coach.css",
             "/outlook.js",
             "/outlook.css",
+            "/power-automate.js",
+            "/power-automate.css",
             "/mark.svg",
             "/inter.woff2",
             "/ridge.svg",
