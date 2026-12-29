@@ -194,6 +194,7 @@ def check(path, home):
             "/outlook.js",
             "/outlook.css",
             "/power-automate.js",
+            "/flow-quick.js",
             "/power-automate.css",
             "/mark.svg",
             "/inter.woff2",

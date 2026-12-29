@@ -232,6 +232,7 @@ def freeze():
                 "outlook.js",
                 "outlook.css",
                 "power-automate.js",
+                "flow-quick.js",
                 "power-automate.css",
                 "inter.woff2",
                 "Inter-LICENSE.txt",

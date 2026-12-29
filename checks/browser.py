@@ -270,6 +270,12 @@ def check_restart(page):
     expect(page.locator("dialog")).to_contain_text("Problem Set 2")
 
 
+def folder_options(panel):
+    options = panel.locator("#folderOptions")
+    if not options.evaluate("el => el.open"):
+        options.locator("summary").click()
+
+
 def check_flow_setup(page):
     """Exercise both languages from Outlook settings, without leaving localhost."""
     ui = page.locator("#flowSetup")
@@ -288,6 +294,7 @@ def check_flow_setup(page):
 
     page.on("request", observe)
     try:
+        folder_options(panel)
         panel.locator("[data-act=mail-folder-guide-zh]").click()
         expect(ui).to_have_attribute("lang", "zh-Hans")
         expect(ui.locator("#some")).to_be_checked()
@@ -338,6 +345,7 @@ def check_flow_setup(page):
         expect(ui.locator(".mailGuide code")).to_have_text("concat(guid(), '.eml')")
         ui.locator("[data-act=mail-card]").click()
         expect(panel).to_be_visible()
+        folder_options(panel)
         panel.locator("[data-act=mail-folder-guide]").click()
         expect(ui).to_have_attribute("lang", "en")
         expect(ui.locator("#senders")).to_have_value("")
@@ -388,6 +396,7 @@ def check_folder(page, home):
     first = deliver("a.eml", 1)
     original = first.read_bytes()
     deliver("copy.EML", 1)
+    folder_options(panel)
     panel.locator("[data-act=mail-folder-pick]").click()
     form = page.locator("#mailFolder")
     expect(form).to_contain_text(root.name)
@@ -398,6 +407,7 @@ def check_folder(page, home):
     expect(panel).to_contain_text("1 duplicate")
     expect(card).to_contain_text("Review (1)")
     capture(page, "folder-active")
+    folder_options(panel)
     panel.locator("[data-act=mail-folder-guide]").click()
     expect(page.locator("#flowSetup #folder")).to_have_value("/Nortivation-Inbox")
     page.locator("#flowSetup [data-act=mail-folder-manage]").click()
@@ -555,7 +565,7 @@ def check_connected(page):
     expect(page.locator("#myWeekTasks")).to_contain_text("Problem Set 2")
     expect(page.locator("#focusTask option")).to_have_count(2)
     page.locator("#tools [data-act=settings]").click()
-    card.locator("details summary").click()
+    card.locator("#mailPrivacy summary").click()
     card.locator("[data-act=mail-disconnect]").click()
     expect(page.locator("dialog")).to_contain_text("revoke")
     observers = []
@@ -570,7 +580,7 @@ def check_connected(page):
         other.goto(URL)
         other.locator("#tools [data-act=settings]").click()
         if action in ("disconnect", "ai", "connect"):
-            other.locator("#outlookCard details summary").click()
+            other.locator("#outlookCard #mailPrivacy summary").click()
         other.locator(f"#outlookCard [data-act=mail-{action}]").click()
         expect(other.locator(selector)).to_be_visible()
         observers.append((other, selector))

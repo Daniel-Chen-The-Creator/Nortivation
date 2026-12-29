@@ -1,4 +1,5 @@
 import { mountPowerAutomate } from "./power-automate.js";
+import { quickSetup } from "./flow-quick.js";
 
 // Evidence is requested for one detail view at a time. Never persist it in the browser.
 export function createOutlook({
@@ -102,14 +103,16 @@ export function createOutlook({
     }
     const old = dialog.open && dialog.querySelector(".settings #outlookCard");
     if (old && changed) {
-      const open = old.querySelector("details[open]");
+      const open = [...old.querySelectorAll("details[open]")].map(
+        (el) => el.id,
+      );
       const active =
         old.contains(document.activeElement) &&
         document.activeElement.dataset.act;
       old.outerHTML = card();
       const cardEl = dialog.querySelector("#outlookCard");
-      if (open && cardEl.querySelector("details"))
-        cardEl.querySelector("details").open = true;
+      for (const details of cardEl.querySelectorAll("details"))
+        details.open = open.includes(details.id);
       if (active)
         cardEl
           .querySelector(`[data-act="${active}"]`)
@@ -263,15 +266,50 @@ export function createOutlook({
     retry: "Folder check interrupted. We’ll retry automatically.",
   };
   let flowLanguage = navigator.language || "en";
+  let closeQuick;
+  function startQuick() {
+    if (!data.folder) return;
+    closeQuick?.();
+    modal(
+      "Outlook → OneDrive",
+      '<section id="quickSetup" class="mailUI"></section>',
+    );
+    closeQuick = quickSetup(dialog.querySelector("#quickSetup"), {
+      folder: data.folder,
+      language: flowLanguage,
+      onLanguage(lang) {
+        flowLanguage = lang;
+      },
+      call,
+      esc,
+      icon,
+      refresh,
+      back: returnToCard,
+    });
+  }
+  function quickButton(primary) {
+    return btn(
+      "folder-quick",
+      "Quick setup · 快速设置",
+      primary ? "primary" : "text",
+      "",
+      primary ? "sync" : "",
+    );
+  }
   function folderPanel() {
     const f = data.folder;
     if (!f) return "";
-    const guide = `<div class="flowEntry">${btn("folder-guide", "Set up Power Automate", "text")}${btn("folder-guide-zh", "中文配置", "text")}</div>`;
+    const more = `<details id="folderOptions"><summary>Other options · 更多选项</summary>
+      <div class="flowEntry">
+        ${!f.enabled ? btn("folder-pick", "Choose OneDrive folder", "outline", f.version) : f.files ? quickButton(false) : ""}
+        ${btn("folder-guide", "Set up Power Automate", "text")}
+        ${btn("folder-guide-zh", "中文配置", "text")}
+      </div></details>`;
     const heading = `<div class="row mailFolderTitle">${icon("folder")}<b>OneDrive folder</b></div>`;
     if (!f.enabled)
       return `<div class="mailFolder">${heading}
-        <p>Download a Power Automate template to save new Outlook mail, or add .eml files to a private synced folder.</p>
-        <div class="row wrap">${btn("folder-pick", "Choose OneDrive folder", data.configured ? "outline" : "primary", f.version)}${guide}</div>
+        <p>${flowLanguage.startsWith("zh") ? "选一个学校 OneDrive 私人文件夹，再登录微软确认。助手会帮你上传设置。" : "Choose a private folder in your school OneDrive. We’ll prepare the upload. You sign in and confirm with Microsoft."}</p>
+        ${quickButton(true)}${more}
       </div>`;
     const c = f.counts;
     const status = f.paused
@@ -301,14 +339,14 @@ export function createOutlook({
       <p><b>${esc(f.name)}</b> · ${f.rules ? f.rules + (f.rules === 1 ? " source" : " sources") : "All .eml files"}</p>
       ${f.issue ? `<p class="mailWarning">${folderIssues[f.issue] || folderIssues.retry}</p>` : ""}
       ${f.unreadable ? `<p class="mailWarning">${f.unreadable} unavailable. Mark the folder “Always keep on this device” in OneDrive. We’ll retry.</p>` : ""}
-      ${f.files === 0 && !f.issue && !f.unreadable ? "<p>Waiting for .eml files. Check the flow’s run history and OneDrive sync.</p>" : ""}
+      ${f.files === 0 && !f.issue && !f.unreadable && !f.paused ? "<p>Waiting for .eml files. Check the flow’s run history and OneDrive sync.</p>" : ""}
       ${f.files || f.skipped ? `<p>${f.files} email ${f.files === 1 ? "file" : "files"} · ${stats}</p>` : ""}
       <p class="mailHint">${f.checked ? "Checked " + fmt(f.checked) + " · " : ""}${f.lastImport ? "Last import " + fmt(f.lastImport) + " · " : ""}${f.paused ? "Folder checks are off." : "Checks every 20 seconds while open and awake."}</p>
       <div class="row wrap">
         ${!f.paused && !f.scanning ? btn("folder-sync", "Check now", "outline", f.version, "sync") : ""}
         ${btn(f.paused ? "folder-resume" : "folder-pause", f.paused ? "Resume folder" : "Pause folder", f.paused ? "primary" : "text", f.version)}
         ${btn("folder-manage", "Manage folder", "text", f.version)}
-      </div><div class="row wrap">${guide}</div>
+      </div>${!f.files ? quickButton(false) : ""}${more}
     </div>`;
   }
   function card() {
@@ -349,7 +387,7 @@ export function createOutlook({
       ${
         !data.signingIn &&
         (data.connected || data.folder?.enabled || data.items.length)
-          ? `<details><summary>Privacy &amp; access</summary>
+          ? `<details id="mailPrivacy"><summary>Privacy &amp; access</summary>
         <p>Only local suggestions and short evidence are kept. No mailbox changes. Unadopted details expire after 30 days.</p>
         <div class="row wrap">${btn("ai", "Mail summaries · " + (data.aiEnabled ? "On" : "Off"), "outline")}</div>
         <div class="row wrap">
@@ -380,9 +418,10 @@ export function createOutlook({
     modal(
       "Connect Outlook",
       `<div class="mailUI mailStack">
-      <p>A Microsoft desktop app ID is needed on this device for direct Inbox access. OneDrive folder sync and pasted messages work without one.</p>
+      <p>Use your school OneDrive to save new mail. Direct Inbox access requires a Microsoft desktop app ID.</p>
+      ${data.folder ? quickButton(true) : ""}
       <details><summary>Set up an app ID</summary><p>Register a public desktop app with an <b>http://localhost</b> redirect and delegated <b>Mail.Read</b>. Save the public ID as <code>NORTIVATION_OUTLOOK_CLIENT_ID</code> in ${state().launch === "desktop" ? "~/.nortivation/.env" : "the project .env"} and restart. School approval may be required. Never enter a password or client secret here.</p></details>
-      <div class="row wrap">${!data.folder?.enabled ? btn("folder-pick", "Choose OneDrive folder", "outline", data.folder?.version || "") : ""}${btn("paste", "Paste a course email", "primary")}${btn("card", "Back", "text")}</div></div>`,
+      <div class="row wrap">${!data.folder?.enabled ? btn("folder-pick", "Choose OneDrive folder", "outline", data.folder?.version || "") : ""}${btn("paste", "Paste a course email", "text")}${btn("card", "Back", "text")}</div></div>`,
     );
   }
   async function folderGuide(language) {
@@ -480,6 +519,7 @@ export function createOutlook({
     }
   }
   async function folderAction(action, version, el) {
+    if (action === "quick") return startQuick();
     if (action === "guide") return folderGuide(flowLanguage);
     if (action === "guide-zh") return folderGuide("zh-Hans");
     if (action === "pick") return pickFolder(version);
@@ -1035,13 +1075,15 @@ export function createOutlook({
     }
   }
   function cleanup() {
+    closeQuick?.();
+    closeQuick = null;
     request++;
     pendingExcerpt = null;
     clearTimeout(monitor);
     dialog.querySelector(".mailBrief")?.remove();
     if (
       dialog.querySelector(
-        ".mailStack, #mailPaste, #mailSources, #mailFolder, #outlookCard, #flowSetup",
+        ".mailStack, #mailPaste, #mailSources, #mailFolder, #outlookCard, #flowSetup, #quickSetup",
       )
     ) {
       dialog.querySelector(".dialogBody")?.replaceChildren();

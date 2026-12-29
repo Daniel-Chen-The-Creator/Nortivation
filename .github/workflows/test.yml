@@ -21,3 +21,6 @@ jobs:
       - run: node --input-type=module --check < nortivation/web/coach.js
       - run: node --input-type=module --check < nortivation/web/outlook.js
       - run: node --input-type=module --check < nortivation/web/power-automate.js
+      - run: node --input-type=module --check < nortivation/web/flow-quick.js
+      - run: node --check desktop/flow_portal.cjs
+      - run: node --check checks/flow_portal.cjs
