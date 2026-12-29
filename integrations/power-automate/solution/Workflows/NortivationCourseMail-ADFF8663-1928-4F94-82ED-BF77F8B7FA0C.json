@@ -1,0 +1,107 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_office365": {
+        "api": { "name": "shared_office365" },
+        "connection": { "connectionReferenceLogicalName": "nvt_schooloutlook" },
+        "runtimeSource": "embedded"
+      },
+      "shared_onedriveforbusiness": {
+        "api": { "name": "shared_onedriveforbusiness" },
+        "connection": { "connectionReferenceLogicalName": "nvt_schoolonedrive" },
+        "runtimeSource": "embedded"
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$authentication": { "type": "SecureObject", "defaultValue": {} },
+        "$connections": { "type": "Object", "defaultValue": {} },
+        "Nortivation OneDrive folder (nvt_MailFolder)": {
+          "type": "String",
+          "metadata": {
+            "schemaName": "nvt_MailFolder",
+            "description": "Private OneDrive for Business folder path, for example /Nortivation-Inbox. Use a folder in your school account."
+          }
+        }
+      },
+      "triggers": {
+        "When_a_new_email_arrives_(V3)": {
+          "type": "OpenApiConnectionNotification",
+          "inputs": {
+            "parameters": {
+              "folderPath": "Inbox",
+              "includeAttachments": false,
+              "importance": "Any",
+              "fetchOnlyWithAttachment": false
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365",
+              "connectionName": "shared_office365",
+              "operationId": "OnNewEmailV3"
+            }
+          },
+          "splitOn": "@triggerOutputs()?['body/value']",
+          "runtimeConfiguration": {
+            "secureData": { "properties": ["outputs"] }
+          }
+        }
+      },
+      "actions": {
+        "Without_attachments": {
+          "type": "If",
+          "runAfter": {},
+          "expression": {
+            "and": [
+              { "equals": ["@triggerOutputs()?['body/hasAttachments']", false] }
+            ]
+          },
+          "actions": {
+            "Export_email_(V2)": {
+              "type": "OpenApiConnection",
+              "runAfter": {},
+              "inputs": {
+                "parameters": {
+                  "messageId": "@triggerOutputs()?['body/id']"
+                },
+                "host": {
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365",
+                  "connectionName": "shared_office365",
+                  "operationId": "ExportEmail_V2"
+                }
+              },
+              "runtimeConfiguration": {
+                "secureData": { "properties": ["inputs", "outputs"] }
+              }
+            },
+            "Create_file": {
+              "type": "OpenApiConnection",
+              "runAfter": { "Export_email_(V2)": ["Succeeded"] },
+              "inputs": {
+                "parameters": {
+                  "folderPath": "@parameters('Nortivation OneDrive folder (nvt_MailFolder)')",
+                  "name": "@concat(guid(), '.eml')",
+                  "body": "@body('Export_email_(V2)')"
+                },
+                "host": {
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness",
+                  "connectionName": "shared_onedriveforbusiness",
+                  "operationId": "CreateFile"
+                }
+              },
+              "runtimeConfiguration": {
+                "contentTransfer": { "transferMode": "Chunked" },
+                "secureData": { "properties": ["inputs", "outputs"] }
+              }
+            }
+          },
+          "else": { "actions": {} }
+        }
+      },
+      "outputs": {}
+    },
+    "templateName": null
+  },
+  "schemaVersion": "1.0.0.0"
+}

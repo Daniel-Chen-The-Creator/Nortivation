@@ -1,0 +1,13 @@
+<environmentvariabledefinition schemaname="nvt_MailFolder">
+  <description default="Private OneDrive for Business folder path, for example /Nortivation-Inbox. Use a folder in your school account.">
+    <label description="Private OneDrive for Business folder path, for example /Nortivation-Inbox. Use a folder in your school account." languagecode="1033" />
+  </description>
+  <displayname default="Nortivation OneDrive folder">
+    <label description="Nortivation OneDrive folder" languagecode="1033" />
+  </displayname>
+  <introducedversion>1.0.0.0</introducedversion>
+  <iscustomizable>1</iscustomizable>
+  <isrequired>1</isrequired>
+  <secretstore>0</secretstore>
+  <type>100000000</type>
+</environmentvariabledefinition>
