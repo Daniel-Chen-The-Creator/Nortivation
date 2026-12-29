@@ -247,6 +247,10 @@ def check_mail_runtime(probe):
     import certifi
     import msal
 
+    from nortivation import flow_assist
+
+    flow_assist.check_runtime()
+
     if not callable(filedialog.askdirectory):
         raise RuntimeError("The native folder dialog is missing")
     if not ssl.create_default_context(cafile=certifi.where()).get_ca_certs():
