@@ -156,7 +156,9 @@ Local English rules look for dates, weekdays, week numbers and class labels such
 
 **OneDrive folder sync** is built into the desktop installers. You need no separate Python, script or Microsoft app registration in Nortivation.
 
-**[Get the Power Automate template](integrations/power-automate/README.md)** to skip building the flow by hand. The offline setup page lets you limit senders and set a private folder before import. The general ZIPs cover all new Inbox mail except messages reported to have attachments. Choose one import format and bind both school connections in Microsoft.
+**Desktop v0.15.0 includes both Power Automate import formats and a bilingual setup tool.** Open **Settings → Outlook · Course mail → Set up Power Automate** and select **English** or **中文**. Set the cloud folder and allowed senders, then choose **Download flow ZIP**. For a portable copy of the tool, select **Save offline tool (.html)**. You can also [download the templates separately](integrations/power-automate/README.md).
+
+Use **My flows → Import → Import Package (Legacy)** for a custom ZIP. Select **Create as new** and connect Office 365 Outlook and OneDrive for Business with your school account. Import only one flow. The two original ZIPs under **Original templates** accept all senders. The flow only exports new Inbox items reported to have no attachments. Keep an existing flow if it already does what you need.
 
 1. Use a dedicated private folder in your school OneDrive. Sync it to this computer and keep the files available offline. Use the [Power Automate setup guide](docs/outlook.md#onedrive-folder-sync) to save selected new Outlook messages as `.eml` files if school policy allows it. You can also place an allowed Outlook download in the folder yourself.
 2. Go to **Settings → Outlook · Course mail → Choose OneDrive folder**. Select that local folder, optionally restrict senders, then choose **Start folder sync**. This reads existing files too. The app checks about every 20 seconds while open and awake and remembers your choice after a restart.

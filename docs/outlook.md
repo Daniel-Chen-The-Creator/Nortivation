@@ -21,7 +21,11 @@ The desktop app can watch a folder without a Python installation, a helper scrip
 
 ### Import the flow
 
-Start with [the Power Automate templates and import instructions](../integrations/power-automate/README.md). For a limited trial, download the offline setup page, set your private school folder and enter just your own address. Import the resulting ZIP once using **My flows → Import → Import Package (Legacy)**. The alternate Solutions package prompts for the folder path in a suitable Dataverse environment. Bind both connections to the same school account. Check the trigger and switch the flow on if needed, then [connect the folder](#connect-once-on-this-computer).
+In v0.15.0 or later open **Settings → Outlook · Course mail → Set up Power Automate**. Switch between **English** and **中文** at any time. Create a private folder in your school OneDrive, enter its cloud path and try your own school address first. Click **Download flow ZIP**. The custom ZIP contains your filter and cloud path. Keep it private. **Save offline tool (.html)** gives you the same bilingual form, starting in your selected language with no personal fields filled in.
+
+In Power Automate upload the custom ZIP without extracting it under **My flows → Import → Import Package (Legacy)**. Select **Create as new** and bind Office 365 Outlook and OneDrive for Business to the same school account. For schools that require Solutions, expand **Original templates · Legacy & Solutions** and use the Solutions ZIP in a suitable Dataverse environment. Enter the required folder path. Check the trigger and switch the flow on if needed, then [connect the folder](#connect-once-on-this-computer). Import one flow only. Existing OneDrive connections keep working after a desktop update.
+
+See [import instructions and standalone downloads](../integrations/power-automate/README.md) if you have an earlier desktop version or need to check school permissions.
 
 The two general ZIPs have no sender filter. They save full copies of new Inbox messages that Outlook reports as having no attachments. A local Nortivation sender filter acts after these files have been saved. Limit senders in the cloud flow if you need to limit what gets copied. Turn the flow off in Power Automate to stop the copies.
 

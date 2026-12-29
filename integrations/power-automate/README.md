@@ -2,11 +2,17 @@
 
 用学校账号在 [Power Automate](https://make.powerautomate.com/) 导入一次。之后，云端流程会把符合条件的收件箱新邮件存成 `.eml`，Nortivation 桌面版 v0.14.0 及以上版本会读取本地同步目录。无需 Python、后台脚本或给 Nortivation 注册 Microsoft 应用。学校仍须允许使用这些连接器、导入流程和在本地保存邮件。
 
+## 直接从 Nortivation 配置
+
+从桌面版 v0.15.0 起，在 **Settings → Outlook · Course mail** 点 **中文配置** 或 **Set up Power Automate**。页面提供 **English / 中文** 切换，切换时保留已填内容。选择 **下载流程 ZIP** 可生成已填好目录和发件人的 Legacy 包。展开 **通用模板 · Legacy 和 Solutions** 可下载两个原始包。**保存离线配置工具 (.html)** 只保留初始语言，另存的工具不会包含你填写的目录和发件人。
+
+已有流程无需重新导入。若上次已选过文件夹，可在同一页面进入 **管理文件夹**。更换云端路径时，先检查 Power Automate 中的保存位置，再选择与其对应的本机目录。
+
 ## 选择一个入口
 
 | 适用情况 | 在 GitHub 下载 | 怎么用 |
 | --- | --- | --- |
-| 只想保存指定发件人的邮件，或想自选目录 | **[离线中文配置页](Nortivation-Power-Automate.html)** | 下载到电脑，用浏览器打开，填好目录和教师邮箱，生成 Legacy ZIP。 |
+| 只想保存指定发件人的邮件，或想自选目录 | **[离线双语配置页](Nortivation-Power-Automate.html)** | 下载到电脑，用浏览器打开，填好目录和教师邮箱，生成 Legacy ZIP。 |
 | 接收所有发件人的邮件，使用 `/Nortivation-Inbox` | [通用 Legacy ZIP](Nortivation-Outlook-OneDrive.zip) | 从 **My flows → Import → Import Package (Legacy)** 直接导入。 |
 | 学校只允许 Solutions，且有可用的个人 Dataverse 环境 | [通用 Solutions ZIP](Nortivation-Outlook-OneDrive-Solution.zip) | 从 **Solutions → Import solution** 导入，按提示填写云端目录路径。 |
 
@@ -33,13 +39,17 @@
 
 ## English quick start
 
-[Download the offline Chinese setup page](Nortivation-Power-Automate.html) for sender filters and a custom path, or choose **one** of the two general packages above. Both general ZIPs accept all senders. Only new Inbox items explicitly reported to have no attachments pass the condition. Full EML exports can contain sensitive headers, recipients and inline images. Use an approved private school folder.
+In v0.15.0 or later, open **Settings → Outlook · Course mail → Set up Power Automate**. Choose English or Chinese, enter the private school OneDrive path and allowed senders, then select **Download flow ZIP**. Use **Save offline tool (.html)** for a clean copy in the current language. Existing users can keep their flow and folder connection.
+
+[Download the offline bilingual setup page](Nortivation-Power-Automate.html) for sender filters and a custom path, or choose **one** of the two general packages above. Both general ZIPs accept all senders. Only new Inbox items explicitly reported to have no attachments pass the condition. Full EML exports can contain sensitive headers, recipients and inline images. Use an approved private school folder.
 
 1. Create `/Nortivation-Inbox` in school OneDrive. Import the Legacy ZIP as **Create as new** in **My flows → Import → Import Package (Legacy)**. For a suitable Dataverse environment, use the separate **Solutions** ZIP and enter the required folder path. Avoid updating an existing shared solution.
 2. Sign in to **Office 365 Outlook** and **OneDrive for Business** with the same school account. Review the **From** filter and destination before enabling. If you need a restricted trial, set your own address in the offline page before importing the Legacy ZIP.
 3. Keep the synced folder available offline. [Connect Nortivation to the local folder and verify a test message](../../docs/outlook.md#connect-once-on-this-computer). Turn off the cloud flow separately to stop exports.
 
 ## Maintenance and checks
+
+The desktop form and offline HTML share `nortivation/web/power-automate.js` and `nortivation/web/power-automate.css`. Regenerate the HTML with `python integrations/power-automate/build_legacy.py` after changing these files or the standalone shell `offline.html.in`. The desktop installer includes only the two reviewed ZIPs and the generated tool from this directory.
 
 The editable flow is in [solution/Workflows](solution/Workflows). Its only connector operations are `OnNewEmailV3`, `ExportEmail_V2` using the triggering message ID, and `CreateFile` using the export's binary body. The filename is a random GUID with the `.eml` extension. The flow requests secure run history for the trigger outputs and both actions. The school controls connection consent, history, permissions, retention and usage limits.
 
