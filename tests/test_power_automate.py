@@ -5,8 +5,13 @@ import json
 import runpy
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
+
+from test_mail_workflow import MailCase
+
+from nortivation import outlook
 
 ROOT = Path(__file__).resolve().parents[1] / "integrations" / "power-automate"
 BASE = "Nortivation-Outlook-OneDrive"
@@ -16,6 +21,43 @@ DRIVE = "shared_onedriveforbusiness"
 API = "/providers/Microsoft.PowerApps/apis/"
 TRIGGER = "When_a_new_email_arrives_(V3)"
 EXPORT = "Export_email_(V2)"
+
+
+class PowerAutomateAPI(MailCase):
+    def test_kit_uses_only_bundled_files_and_never_opens_the_profile(self):
+        with patch.object(outlook, "db", side_effect=AssertionError):
+            kit = self.call("power-automate")
+        self.assertEqual(set(kit), {"standard", "legacy", "solution", "tool"})
+        for key, suffix in (("standard", ""), ("solution", "-Solution")):
+            self.assertEqual(
+                base64.b64decode(kit[key], validate=True),
+                (ROOT / f"{BASE}{suffix}.zip").read_bytes(),
+            )
+        with ZipFile(ROOT / f"{BASE}.zip") as archive:
+            self.assertEqual(
+                kit["legacy"],
+                {name: json.loads(archive.read(name)) for name in archive.namelist()},
+            )
+        self.assertEqual(
+            kit["tool"],
+            (ROOT / "Nortivation-Power-Automate.html").read_text(encoding="utf-8"),
+        )
+        self.assertNotIn("Nortivation-Outlook-OneDrive", json.dumps(self.state()))
+
+    def test_no_external_origin_paths_or_sender_data(self):
+        url = "/api/outlook/power-automate"
+        for headers in ({"Origin": "https://example.org"}, {"X-Nortivation": "0"}):
+            self.assertEqual(
+                self.client.post(url, headers=headers, json={}).status_code, 403
+            )
+        self.assertIn(self.client.get(url).status_code, {404, 405})
+        for key in ("path", "folder", "from", "filename"):
+            response = self.client.post(url, json={key: "private@example.org"})
+            self.assertEqual(response.status_code, 422)
+            self.assertNotIn("private", response.text)
+        with patch.object(outlook, "FLOW_FILES", self.home / "missing"):
+            error = self.call("power-automate", code=503)
+            self.assertNotIn(str(self.home), json.dumps(error))
 
 
 class PowerAutomateTests(unittest.TestCase):

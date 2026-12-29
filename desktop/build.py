@@ -180,6 +180,17 @@ def freeze():
         (BUILD / "ThirdPartyNotices.txt", "."),
         (registration, "nortivation"),
         *(
+            (
+                ROOT / "integrations" / "power-automate" / name,
+                "integrations/power-automate",
+            )
+            for name in (
+                "Nortivation-Outlook-OneDrive.zip",
+                "Nortivation-Outlook-OneDrive-Solution.zip",
+                "Nortivation-Power-Automate.html",
+            )
+        ),
+        *(
             (ROOT / "nortivation/web" / name, "nortivation/web")
             for name in [
                 "index.html",
