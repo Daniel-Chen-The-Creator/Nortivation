@@ -232,6 +232,11 @@ def controller(worker, probe):
             root.destroy()
         else:
             timer.poll()
+            if probe and timer.window and timer.window.winfo_viewable():
+                # A probe runs only in the marked, temporary installer test profile.
+                # Report readiness from Tk itself, without any user data.
+                mode = "compact" if timer.snapshot["prefs"]["compact"] else "full"
+                (probe / f"timer-{mode}").touch(exist_ok=True)
             if not probe:
                 mail_picker.poll(root)
             root.after(200, poll)

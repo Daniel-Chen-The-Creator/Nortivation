@@ -72,7 +72,9 @@ class FloatingTimer(unittest.TestCase):
         self.assertEqual(running["status"], "running")
         self.assertEqual(running["elapsedMs"], 4000)
         self.assertEqual(running["startedAt"], self.now - 4000)
-        self.assertEqual(floating.poll_native(), (running, False))
+        self.assertEqual(
+            floating.poll_native(), (dict(running, uptimeMs=self.up), False)
+        )
         self.post("focus/pause", {"version": 1})
         self.advance(9000)
         paused = self.state()["floating"]
@@ -92,6 +94,7 @@ class FloatingTimer(unittest.TestCase):
         self.assertEqual(state["floating"]["elapsedMs"], 0)
         self.assertIsNone(state["focus"]["active"])
         (saved,) = state["focus"]["history"]
+        self.assertEqual(saved["course"], "ABC101")
         self.assertEqual(saved["duration"], 4000)
         self.assertEqual(saved["task"], key)
         floating.native_action("start", 4)
@@ -180,6 +183,38 @@ class FloatingTimer(unittest.TestCase):
         self.assertEqual(self.state()["floating"]["status"], "completed")
         self.assertEqual(self.state()["floating"]["elapsedMs"], elapsed + 12_000)
 
+    def test_sleep_during_clock_read_and_busy_gui_publisher(self):
+        floating.enable_native()
+        self.post("focus/start", {"version": 0})
+        before = self.up
+        self.advance(3600_000)
+        # Simulate the system sleeping after the first clock read.
+        with patch.object(
+            floating, "_uptime", side_effect=[before, self.up, self.up, self.up]
+        ):
+            self.assertEqual(self.state()["floating"]["elapsedMs"], 3600_000)
+        with floating._events.lock:
+            self.assertEqual(floating.poll_native(), (None, False))
+        self.assertEqual(floating.poll_native()[0]["elapsedMs"], 3600_000)
+
+    def test_clock_jump_before_native_delivery_never_reaches_tk(self):
+        floating.enable_native()
+        self.post("focus/start", {"version": 0})
+        self.advance(6000)
+        self.now += 8 * 3600_000
+        native, _ = floating.poll_native()
+        self.assertEqual(native["uptimeMs"], floating.uptime_ms())
+        self.assertEqual(native["elapsedMs"], 6000)
+        self.assertEqual(native["serverNow"], self.now)
+        web = self.state()["floating"]
+        self.assertNotIn("uptimeMs", web)
+        self.assertEqual(web["elapsedMs"], native["elapsedMs"])
+        self.advance(1500)
+        self.now -= 10 * 3600_000
+        self.assertEqual(floating.poll_native()[0]["elapsedMs"], 7500)
+        self.post("focus/finish", {"version": 1})
+        self.assertEqual(self.state()["focus"]["history"][0]["duration"], 7500)
+
     def test_legacy_future_start_uses_nonnegative_elapsed(self):
         with store.db() as s:
             s["focus"]["active"] = dict(
@@ -212,7 +247,7 @@ class FloatingTimer(unittest.TestCase):
         self.assertEqual(after["selected"], "")
         self.assertEqual(after["status"], "completed")
         self.assertEqual(after["elapsedMs"], 2400)
-        self.assertEqual(self.state()["floating"], after)
+        self.assertEqual(dict(self.state()["floating"], uptimeMs=self.up), after)
         self.assertIsNone(self.state()["focus"]["active"])
         self.post("floating/select", dict(PICK, task=key), 409)
 

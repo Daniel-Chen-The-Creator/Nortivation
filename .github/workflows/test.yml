@@ -54,3 +54,7 @@ jobs:
           export CHROMIUM="$(command -v google-chrome)"
           python -m checks.quercus_resume
           python -m checks.school_settings
+      - name: Test Document PiP and in-page fallback in headed Chrome
+        run: |
+          export CHROMIUM="$(command -v google-chrome)"
+          xvfb-run -a -s "-screen 0 1440x900x24" python -m checks.floating_browser

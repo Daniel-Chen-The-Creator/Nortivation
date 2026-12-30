@@ -142,7 +142,11 @@ def db():
             ):
                 item["course"] = "Nortivation"
         s.setdefault("focus", {"active": None, "history": [], "version": 0})
-        floating.correct_clock(s, HOME)
+        if (s["focus"]["active"] or {}).get("since") is not None:
+            # BEGIN IMMEDIATE may complete just before the previous writer
+            # publishes the new segment's process-local clock anchor.
+            with _commit_order:
+                floating.correct_clock(s, HOME)
         yield s
         # Also stop a running interval on completion, deletion, or remote removal.
         focus = s["focus"]

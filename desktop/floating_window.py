@@ -8,18 +8,18 @@ import threading
 import time
 import tkinter as tk
 
-from desktop.floating_surface import SURFACE, Face, clip_x11, prepare
+from desktop.floating_surface import SURFACE, Face, clip_x11, prepare, visible_position
 
 FULL, COMPACT = (280, 155), (220, 92)
 WHITE, SKY, MINT = "#f6fbff", "#b6d8ff", "#77e8ce"
 
 
-def duration(snapshot):
+def duration(snapshot, uptime):
     if snapshot["status"] in ("idle", "completed"):
         return "00:00:00"
     elapsed = snapshot["elapsedMs"]
     if snapshot["status"] == "running":
-        elapsed += max(0, time.time_ns() // 1_000_000 - snapshot["serverNow"])
+        elapsed += max(0, uptime - snapshot["uptimeMs"])
     hours, rest = divmod(max(0, int(elapsed)) // 1000, 3600)
     return f"{hours:02d}:{rest // 60:02d}:{rest % 60:02d}"
 
@@ -57,7 +57,7 @@ def load_position(path):
     try:
         if not path.is_symlink() and path.is_file() and path.stat().st_size < 64:
             x, y = json.loads(path.read_text("ascii"))
-            if type(x) is int and type(y) is int:
+            if all(type(n) is int and abs(n) < 1_000_000 for n in (x, y)):
                 return x, y
     except (ValueError, TypeError, OSError):
         pass
@@ -96,8 +96,17 @@ class FloatingTimer:
         if snapshot is not None:
             if self.snapshot and snapshot["generation"] < self.snapshot["generation"]:
                 return
+            if self.snapshot and snapshot["generation"] != self.snapshot["generation"]:
+                # The selected task may have changed between mouse-down and release.
+                self.pressed = None
             if self.snapshot and snapshot["version"] != self.snapshot["version"]:
                 self.confirm_until = 0
+            if (
+                self.snapshot
+                and self.snapshot["prefs"]["rememberPosition"]
+                and not snapshot["prefs"]["rememberPosition"]
+            ):
+                save_position(self.position_file, None)
             self.snapshot = snapshot
         if not self.snapshot:
             return
@@ -140,6 +149,8 @@ class FloatingTimer:
                 else None
             )
             self.render()
+        else:
+            self.place()  # The previous monitor may have been disconnected.
         self.window.deiconify()
         self.window.lift()
 
@@ -157,14 +168,9 @@ class FloatingTimer:
 
     def place(self):
         w, h = self.size
-        win = self.window
-        sw, sh = win.winfo_vrootwidth(), win.winfo_vrootheight()
-        x, y = self.position or (sw - w - 30, 70)
-        # Reattach a window left on a monitor that is no longer connected.
-        x = min(max(0, x), max(0, sw - w))
-        y = min(max(0, y), max(0, sh - h))
-        self.position = x, y
-        win.geometry(f"{w}x{h}+{x}+{y}")
+        self.position = x, y = visible_position(self.window, self.position, self.size)
+        # Leading '+' means an absolute coordinate even on a left-hand display.
+        self.window.geometry(f"{w}x{h}+{x}+{y}")
 
     def send(self, action):
         """One in-flight edit, bound to the exact session/selection the user saw."""
@@ -322,7 +328,7 @@ class FloatingTimer:
         name = subject(state)
         now = time.monotonic()
         confirm, error = now < self.confirm_until, now < self.error_until
-        digits = duration(state)
+        digits = duration(state, self.backend.uptime_ms())
         layout = (
             size,
             top,

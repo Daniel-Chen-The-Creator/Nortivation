@@ -535,6 +535,8 @@ def apply_focus(s, action, change):
             title=task["title"] if task else "General study",
             since=stamp,
         )
+        if task and task.get("course"):
+            clock["active"]["course"] = task["course"]
         if task and task.get("privateStudy"):
             clock["active"]["privateStudy"] = True
         floating.started(s, change.task, change.week, stamp)

@@ -11,15 +11,26 @@ import tempfile
 import time
 from datetime import date
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 
 def check(root, home):
+    from desktop.floating_surface import visible_position
     from desktop.floating_window import COMPACT, FULL, FloatingTimer, subject
     from nortivation import floating, store
     from nortivation.app import FocusChange, focus_change
     from nortivation.tasks import Task, save_in
 
     assert store.HOME == home
+    # The second display starts to the left of the primary display. Repeat
+    # after disconnecting it so neither corner can leave the work area.
+    display = Mock()
+    display.tk.call.return_value = "win32"
+    with patch("desktop.floating_surface._windows_area") as native_area:
+        native_area.return_value.return_value = (-1440, 0, 0, 860)
+        assert visible_position(display, (-900, 72), FULL) == (-900, 72)
+        native_area.return_value.return_value = (0, 32, 1440, 840)
+        assert visible_position(display, (-900, 875), FULL) == (0, 685)
     opened, errors = [], []
     root.report_callback_exception = lambda _, error, tb: errors.append(error)
     root.geometry("290x140+25+75")
@@ -69,7 +80,7 @@ def check(root, home):
     assert 0 <= timer.position[1] < root.winfo_vrootheight()
     assert "ECE110" in subject(timer.snapshot)
     wm = root.tk.call("tk", "windowingsystem")
-    managed = wm != "x11" or root.frame() != first.frame() and root.frame() != "0x0"
+    managed = wm != "x11"
     if wm == "x11":
         import shutil
 
@@ -102,6 +113,16 @@ def check(root, home):
     click("start", double=True)
     assert timer.snapshot["status"] == "running" and timer.snapshot["taskId"] == key
     session = timer.snapshot["sessionId"]
+    # A wall clock correction must not change elapsed time between snapshots.
+    offset = timer.snapshot["uptimeMs"] - timer.snapshot["elapsedMs"]
+    with patch.object(floating, "uptime_ms", return_value=offset + 61000):
+        with patch("time.time_ns", return_value=0):
+            timer.render()
+            assert timer.digits == "00:01:01"
+        with patch("time.time_ns", return_value=10**20):
+            timer.render()
+            assert timer.digits == "00:01:01"
+    print("PASS clock jumps, two-display positioning and disconnected monitor recovery")
     click("compact")
     assert timer.size == COMPACT and timer.snapshot["sessionId"] == session
     assert set(timer.buttons) == {"pause", "compact", "reset"}
@@ -121,7 +142,7 @@ def check(root, home):
     pump()
     assert "resume" in timer.buttons
     click("finish")
-    assert timer.snapshot["status"] == "completed"
+    assert timer.snapshot["status"] == "completed" and timer.digits == "00:00:00"
     click("reset", double=True)
     assert timer.snapshot["status"] == "completed"
     click("reset")
@@ -154,6 +175,7 @@ def main():
         return
     if "--worker" not in sys.argv:
         with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "isolated-test").touch()
             subprocess.run(
                 [sys.executable, "-m", "checks.native_floating", "--worker"],
                 env={
@@ -165,6 +187,9 @@ def main():
                 check=True,
             )
         return
+    home = Path(os.environ["NORTIVATION_HOME"])
+    if not (home / "isolated-test").is_file() or (home / "planner.sqlite3").exists():
+        raise RuntimeError("Expected a fresh, isolated test profile")
     import tkinter as tk
 
     try:
@@ -175,7 +200,7 @@ def main():
         print("SKIP native timer: desktop session unavailable")
         return
     try:
-        check(root, Path(os.environ["NORTIVATION_HOME"]))
+        check(root, home)
     finally:
         root.destroy()
 

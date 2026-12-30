@@ -37,6 +37,23 @@ def _uptime():
     return time.monotonic_ns() // 1_000_000
 
 
+def uptime_ms():
+    """The suspend-aware time base used by the desktop display."""
+    return _uptime()
+
+
+def _sample():
+    # A suspend or a long scheduler delay between the two reads is not a
+    # wall-clock adjustment. Take a fresh pair on wake.
+    for _ in range(3):
+        before = _uptime()
+        stamp = _wall()
+        after = _uptime()
+        if after - before < 100:
+            break
+    return stamp, after
+
+
 def _running(s, home):
     active = s["focus"]["active"]
     if active and active["since"] is not None:
@@ -52,10 +69,10 @@ def correct_clock(s, home):
     key = _running(s, home)
     if not key:
         return
-    stamp = _wall()
+    stamp, uptime = _sample()
     anchor = _events.anchor
     if anchor and key == anchor[0]:
-        jump = stamp - anchor[1] - (_uptime() - anchor[2])
+        jump = stamp - anchor[1] - (uptime - anchor[2])
         if abs(jump) < 2000:
             return
         since = min(stamp, key[2] + jump)
@@ -198,15 +215,10 @@ def _summary(s):
     key = active.get("task", meta.get("selected", ""))
     task = s["tasks"].get(key, {})
     start = active.get("since")
-    status = (
-        "running"
-        if start is not None
-        else "paused"
-        if active
-        else "completed"
-        if meta.get("completed")
-        else "idle"
-    )
+    if active:
+        status = "running" if start is not None else "paused"
+    else:
+        status = "completed" if meta.get("completed") else "idle"
     course = task.get("course", "")
     return dict(
         prefs=preferences(s),
@@ -220,18 +232,24 @@ def _summary(s):
         status=status,
         startedAt=start,
         pausedAt=meta.get("pausedAt") if status == "paused" else None,
-        updatedAt=meta.get("updatedAt", start),
+        updatedAt=meta.get("updatedAt", start or 0),
     )
 
 
-def public(snapshot):
-    now = _wall()
+def public(snapshot, *, native=False, anchor=None):
+    now, uptime = _sample() if native else (_wall(), None)
     elapsed = snapshot["accumulatedElapsedMs"]
     if snapshot["startedAt"] is not None:
-        elapsed += max(0, now - snapshot["startedAt"])
-    return dict(
+        # A pending native notification can be delivered after a wall-clock
+        # change but before the next database transaction corrects the start.
+        stamp = anchor[1] + (uptime - anchor[2]) if native and anchor else now
+        elapsed += max(0, stamp - snapshot["startedAt"])
+    result = dict(
         snapshot, prefs=snapshot["prefs"].copy(), elapsedMs=elapsed, serverNow=now
     )
+    if native:
+        result["uptimeMs"] = uptime
+    return result
 
 
 class _Events:
@@ -258,15 +276,17 @@ class _Events:
 
     def publish(self, s, home):
         key = _running(s, home)
+        anchor = self.anchor
         if not key:
-            self.anchor = None
-        elif not self.anchor or self.anchor[0] != key:
-            self.anchor = key, _wall(), _uptime()
+            anchor = None
+        elif not anchor or anchor[0] != key:
+            anchor = (key, *_sample())
         info = _summary(s)
         identity = home, info
         # Only a changed focus/selection/preferences projection needs a history
         # scan. Repeated planner reads and unrelated task/mail writes are silent.
-        if identity != self.identity:
+        changed = identity != self.identity
+        if changed:
             session = info["sessionId"]
             elapsed = (
                 sum(
@@ -277,11 +297,12 @@ class _Events:
                 if session
                 else 0
             )
-            with self.lock:
+        with self.lock:
+            self.anchor = anchor
+            if changed:
                 self.identity = identity
                 self.latest = dict(info, accumulatedElapsedMs=elapsed)
                 self.notify()
-        with self.lock:
             if getattr(s, "open_timer", False):
                 self.open = self.dirty = True
             if not info["prefs"]["enabled"]:
@@ -341,12 +362,17 @@ def request_open(s):
 
 
 def poll_native():
-    with _events.lock:
+    # A busy publisher will leave the update queued for the next Tk frame.
+    if not _events.lock.acquire(blocking=False):
+        return None, False
+    try:
         if not _events.dirty or not _events.latest:
             return None, False
-        snapshot, show = _events.latest, _events.open
+        snapshot, show, anchor = _events.latest, _events.open, _events.anchor
         _events.open = _events.dirty = False
-    return public(snapshot), show
+    finally:
+        _events.lock.release()
+    return public(snapshot, native=True, anchor=anchor), show
 
 
 def shutdown():

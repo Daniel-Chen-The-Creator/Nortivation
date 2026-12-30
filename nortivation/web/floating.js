@@ -39,6 +39,8 @@ export function createFloating({
     resetUntil = 0;
   let latest,
     received = 0,
+    wall = 0,
+    reconciling = false,
     selecting = Promise.resolve();
   const snapshot = () => state()?.floating;
   const prefs = () => snapshot()?.prefs;
@@ -135,6 +137,7 @@ export function createFloating({
     if (!f) return;
     if (latest?.version !== f.version) resetUntil = 0;
     received = performance.now();
+    wall = Date.now();
     latest = f;
     if (native() && !signal) {
       signal = new AbortController();
@@ -145,6 +148,21 @@ export function createFloating({
     if (surface) paint();
   }
   function clock(ms) {
+    // Some browser monotonic clocks stop across sleep. Reconcile a clock gap
+    // with the server even if the planner is hidden behind another application.
+    if (
+      latest?.status === "running" &&
+      !reconciling &&
+      Math.abs(Date.now() - wall - (performance.now() - received)) > 2000
+    ) {
+      reconciling = true;
+      wall = Date.now() - (performance.now() - received);
+      refresh(false)
+        .catch(() => {})
+        .finally(() => {
+          reconciling = false;
+        });
+    }
     if (!surface) return;
     const shown = duration(ms);
     if (surface.digits.textContent !== shown)

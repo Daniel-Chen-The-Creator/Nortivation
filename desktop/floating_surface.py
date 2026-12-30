@@ -1,14 +1,93 @@
 """Optional native clipping for a borderless Tk timer, without styling the owner."""
 
 import ctypes
+import io
 from functools import lru_cache
 from math import sqrt
-from tkinter import font
+from tkinter import PhotoImage, font
 
-from PIL import Image, ImageDraw, ImageFont, ImageTk
+from PIL import Image, ImageDraw, ImageFont
 
 SURFACE = "#12233c"
 RADIUS = 15
+
+
+@lru_cache(maxsize=1)
+def _windows_area():
+    """Use the actual monitor work area, including taskbar and negative origins."""
+    from ctypes import wintypes as wt
+
+    class MonitorInfo(ctypes.Structure):
+        _fields_ = [
+            ("size", wt.DWORD),
+            ("bounds", wt.RECT),
+            ("work", wt.RECT),
+            ("flags", wt.DWORD),
+        ]
+
+    api = ctypes.WinDLL("user32")
+    api.MonitorFromPoint.argtypes = (wt.POINT, wt.DWORD)
+    api.MonitorFromPoint.restype = wt.HANDLE
+    api.GetMonitorInfoW.argtypes = (wt.HANDLE, ctypes.POINTER(MonitorInfo))
+
+    def query(x, y):
+        monitor = api.MonitorFromPoint(wt.POINT(x, y), 1)  # MONITOR_DEFAULTTOPRIMARY
+        info = MonitorInfo(ctypes.sizeof(MonitorInfo))
+        if monitor and api.GetMonitorInfoW(wt.HANDLE(monitor), ctypes.byref(info)):
+            rect = info.work
+            return rect.left, rect.top, rect.right, rect.bottom
+
+    return query
+
+
+@lru_cache(maxsize=1)
+def _mac_area():
+    """Quartz returns logical points with the primary top-left as the origin."""
+
+    class Point(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+    class Rect(ctypes.Structure):
+        _fields_ = [("origin", Point), ("size", Point)]
+
+    cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    output = ctypes.POINTER(ctypes.c_uint)
+    cg.CGGetDisplaysWithPoint.argtypes = (Point, ctypes.c_uint, output, output)
+    cg.CGMainDisplayID.restype = ctypes.c_uint
+    cg.CGDisplayBounds.argtypes = (ctypes.c_uint,)
+    cg.CGDisplayBounds.restype = Rect
+
+    def query(x, y):
+        display, count = ctypes.c_uint(), ctypes.c_uint()
+        cg.CGGetDisplaysWithPoint(
+            Point(x, y), 1, ctypes.byref(display), ctypes.byref(count)
+        )
+        bounds = cg.CGDisplayBounds(
+            display.value if count.value else cg.CGMainDisplayID()
+        )
+        left, top = int(bounds.origin.x), int(bounds.origin.y)
+        # Keep both the menu bar and a bottom Dock clear when dragging to an edge.
+        return left, top + 32, left + int(bounds.size.x), top + int(bounds.size.y) - 64
+
+    return query
+
+
+def visible_position(window, point, size):
+    """Choose a real display for the centre, then fit the entire timer into it."""
+    w, h = size
+    x, y = point or (window.winfo_screenwidth() - w - 30, 70)
+    system = window.tk.call("tk", "windowingsystem")
+    lookup = {"win32": _windows_area, "aqua": _mac_area}.get(system)
+    area = None
+    if lookup:
+        try:
+            area = lookup()(x + w // 2, y + h // 2)
+        except (AttributeError, OSError, OverflowError, ctypes.ArgumentError):
+            pass
+    if not area or area[2] <= area[0] or area[3] <= area[1]:
+        area = 0, 0, window.winfo_vrootwidth(), window.winfo_vrootheight()
+    left, top, right, bottom = area
+    return max(left, min(x, right - w)), max(top, min(y, bottom - h))
 
 
 def prepare(window):
@@ -176,6 +255,10 @@ class Face:
 
     def show(self):
         image = self.sheet.resize(self.size, Image.Resampling.LANCZOS)
-        self.canvas.art = ImageTk.PhotoImage(image, master=self.canvas)
+        png = io.BytesIO()
+        image.save(png, "PNG", compress_level=1)
+        self.canvas.art = PhotoImage(
+            data=png.getvalue(), format="png", master=self.canvas
+        )
         layer = self.canvas.create_image(0, 0, anchor="nw", image=self.canvas.art)
         self.canvas.tag_lower(layer)

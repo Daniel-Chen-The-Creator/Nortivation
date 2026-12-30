@@ -237,6 +237,24 @@ def check(path, home):
         request("/api/tasks", {"title": "Review lab notes", "week": "2028-01-03"})
         (key,) = request("/api/state")["tasks"]
         request("/api/focus/start", {"task": key, "version": 0, "week": "2028-01-03"})
+        state = request("/api/state")["floating"]
+        assert state["status"] == "running" and state["sessionId"]
+        if sys.platform in ("darwin", "win32") or os.getenv("DISPLAY"):
+            assert state["native"]
+            request("/api/floating/open", {"task": key, "week": "2028-01-03"})
+            for mode in ("full", "compact"):
+                if mode == "compact":
+                    request("/api/floating/settings", {"compact": True})
+                deadline = time.monotonic() + 10
+                while not (home / f"timer-{mode}").exists():
+                    if time.monotonic() > deadline:
+                        raise AssertionError(f"Packaged {mode} timer did not open")
+                    time.sleep(0.1)
+                assert (
+                    request("/api/state")["floating"]["sessionId"] == state["sessionId"]
+                )
+            request("/api/floating/settings", {"enabled": False})
+            print("Verified packaged Tk timer, compact mode and shared session ID.")
         time.sleep(1.1)
         request("/api/focus/finish", {"version": 1})
         request(
@@ -249,7 +267,13 @@ def check(path, home):
         assert request("/api/outlook/overview", {})["items"][0]["id"] == suggestion
         assert saved["tasks"][key]["title"] == "Review lab notes"
         assert saved["taskWeeks"][key] == []
-        assert saved["focus"]["history"][0]["duration"] >= 1000
+        (interval,) = saved["focus"]["history"]
+        assert (
+            interval["session"] == state["sessionId"] and interval["duration"] >= 1000
+        )
+        if state["native"]:
+            assert not saved["floating"]["prefs"]["enabled"]
+            assert saved["floating"]["prefs"]["compact"]
         assert saved["term"]["meetings"][0]["start"] == "10:00"
     print(
         "Verified embedded runtime, Outlook dependencies and local review, assets, "

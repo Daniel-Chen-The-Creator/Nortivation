@@ -468,7 +468,11 @@ function unscheduled(w, items) {
   const record = (task, ms) => spent.set(task, (spent.get(task) || 0) + ms);
   for (const i of s.focus.history) record(i.task, i.duration);
   const a = s.focus.active;
-  if (a?.since != null) record(a.task, Math.max(0, Date.now() - a.since));
+  if (a?.since != null)
+    record(
+      a.task,
+      Math.max(0, floating.elapsed() - s.floating.accumulatedElapsedMs),
+    );
   const result = [];
   for (const t of weekTasks(w)) {
     if (t.done || (t.block && !t.estimatedHours)) continue;
@@ -825,44 +829,51 @@ function focusPanel() {
     <div class="focusFooter"><span id="taskTime"></span><span>Total <b id="totalTime"></b></span></div>`;
   tick();
 }
+// Cache saved intervals until a transaction or a change of week invalidates them.
+// Animation ticks touch only the active interval and visible counters.
+let savedTime;
+function totals() {
+  const range = weekBounds(monday(selected));
+  if (savedTime?.range === range && savedTime.history === s.focus.history)
+    return savedTime;
+  let total = 0,
+    week = 0;
+  const amounts = new Map();
+  for (const i of s.focus.history) {
+    total += i.duration;
+    amounts.set(i.task, (amounts.get(i.task) || 0) + i.duration);
+    week += overlap(i.since, i.duration, range);
+  }
+  savedTime = { history: s.focus.history, range, total, week, amounts };
+  return savedTime;
+}
+function overlap(start, ms, range) {
+  return Math.max(
+    0,
+    Math.min(start + ms, range[1]) - Math.max(start, range[0]),
+  );
+}
 function tick() {
   if (!s) return;
   const elapsed = floating.elapsed();
   floating.clock(elapsed);
   if (!$("#digits") && !$("#weekTime") && !$("#results")) return;
   const a = s.focus.active,
-    stamp = Date.now();
-  let session = 0,
-    total = 0,
-    week = 0,
-    picked = 0;
-  const amounts = new Map();
-  const range = weekBounds(monday(selected));
-  function sum(i, ms) {
-    total += ms;
-    if (a && i.session === a.session) session += ms;
-    if (i.task === chosen) picked += ms;
-    amounts.set(i.task, (amounts.get(i.task) || 0) + ms);
-    week += Math.max(
-      0,
-      Math.min(i.since + ms, range[1]) - Math.max(i.since, range[0]),
-    );
-  }
-  s.focus.history.forEach((i) => sum(i, i.duration));
-  if (a?.since != null)
-    sum(
-      a,
-      Math.max(
-        0,
-        s.floating
-          ? elapsed - s.floating.accumulatedElapsedMs
-          : stamp - a.since,
-      ),
-    );
+    stats = totals();
+  const current =
+    a?.since == null
+      ? 0
+      : Math.max(0, elapsed - s.floating.accumulatedElapsedMs);
+  const total = stats.total + current;
+  const week =
+    stats.week + (current ? overlap(a.since, current, stats.range) : 0);
+  const spent = (id) =>
+    (stats.amounts.get(id) || 0) + (a?.task === id ? current : 0);
+  const picked = spent(chosen);
   const set = (node, value) => {
     if (node && node.textContent !== value) node.textContent = value;
   };
-  set($("#digits"), duration(session));
+  set($("#digits"), duration(elapsed));
   set($("#weekTime"), duration(week));
   set($("#totalTime"), duration(total));
   const targetHours = s.tasks[chosen]?.estimatedHours;
@@ -873,7 +884,7 @@ function tick() {
       (targetHours ? " / " + targetHours + "h" : ""),
   );
   $$("[data-spent]").forEach((el) =>
-    set(el, duration(amounts.get(el.dataset.spent) || 0)),
+    set(el, duration(spent(el.dataset.spent))),
   );
 }
 let bounds;
@@ -904,10 +915,30 @@ async function changeTimer(action, payload = {}) {
     await refresh();
   }
 }
+function savedByCourse() {
+  if (!s.focus.history.length) return "";
+  const courses = new Map();
+  for (const row of s.focus.history) {
+    const course =
+      row.course ||
+      s.tasks[row.task]?.course ||
+      (row.task ? "Other tasks" : "General study");
+    courses.set(course, (courses.get(course) || 0) + row.duration);
+  }
+  return `<details class="courseTime"><summary>Time studied by course · saved intervals</summary>
+    ${Array.from(courses)
+      .sort((a, b) => b[1] - a[1])
+      .map(
+        ([name, ms]) =>
+          `<div class="row between"><span>${esc(name)}</span><b>${duration(ms)}</b></div>`,
+      )
+      .join("")}
+  </details>`;
+}
 function studyHistory() {
   modal(
     "Study history",
-    `<p>Each pause or finish saves one interval. Times are shown in ${esc(s.zone)}.</p>${s.focus.history.map((i) => `<div class="logRow"><div><b>${esc(taskName(i))}</b><small>${local(i.since / 1000).replace("T", " · ")}</small></div><b>${duration(i.duration)}</b>${button("editTime", "edit", "", "square", i.id, "Edit duration")}${button("deleteTime", "trash", "", "square", i.id, "Delete interval")}</div>`).join("") || '<p class="muted">No saved intervals yet.</p>'}`,
+    `<p>Each pause or finish saves one interval. Times are shown in ${esc(s.zone)}.</p>${savedByCourse()}${s.focus.history.map((i) => `<div class="logRow"><div><b>${esc(taskName(i))}</b><small>${local(i.since / 1000).replace("T", " · ")}</small></div><b>${duration(i.duration)}</b>${button("editTime", "edit", "", "square", i.id, "Edit duration")}${button("deleteTime", "trash", "", "square", i.id, "Delete interval")}</div>`).join("") || '<p class="muted">No saved intervals yet.</p>'}`,
   );
 }
 function editTime(id) {
@@ -2051,7 +2082,7 @@ function schoolStatus() {
   const status =
     (changingSchoolSync === "resume" && "Syncing…") ||
     (changingSchoolSync === "pause" && "Pausing…") ||
-    (s.syncing && "Syncing…") ||
+    (!blocked && s.syncing && "Syncing…") ||
     (!blocked &&
       waiting &&
       (!failure || d?.status === "Rechecking") &&
@@ -2121,7 +2152,7 @@ function schoolStatus() {
       ? ""
       : hint || s.error;
   const activity =
-    changingSchoolSync === "resume" || s.syncing
+    changingSchoolSync === "resume" || (!blocked && s.syncing)
       ? schoolText("Syncing…", "同步中…")
       : blocked
         ? schoolText(
