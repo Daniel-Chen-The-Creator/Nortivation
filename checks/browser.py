@@ -21,7 +21,7 @@ URL = "http://127.0.0.1:8765"
 
 
 @contextmanager
-def running(home, *, outlook=False, quercus=False):
+def running(home, *, outlook=False, quercus=False, calendar=False):
     env = {
         k: v
         for k, v in os.environ.items()
@@ -55,6 +55,9 @@ def running(home, *, outlook=False, quercus=False):
     if quercus:
         (home / "quercus-fixture").touch()
         command = ["-m", "checks.quercus_resume", "--server"]
+    if calendar:
+        (home / "calendar-fixture").touch()
+        command = ["-m", "checks.school_settings", "--server"]
     proc = subprocess.Popen([sys.executable, *command], env=env, cwd=ROOT)
     try:
         for _ in range(150):

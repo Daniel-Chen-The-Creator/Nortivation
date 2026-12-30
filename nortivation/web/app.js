@@ -1881,6 +1881,7 @@ function standardSchoolStatus(choice, waiting, retryAfter) {
        ? `<details class="schoolManage">
      <summary>${t("Manage connection", "管理连接")} · v${esc(s.software?.current)}</summary>
      ${calendar ? `<p>${t("Calendar sync includes dated items only. Submission status and course announcements need school approval.", "日历只同步有日期的事项。提交状态和课程公告需要学校授权。")}</p>` : ""}
+     ${calendar && s.canCanvas && !blocked && !waiting ? button("connect", "", t("Sign in with your school", "使用学校账号登录"), "outline", "canvas") : ""}
      ${remove ? `<p>${t("Pausing keeps saved tasks. Disconnecting removes the synced items.", "暂停会保留任务。断开连接会移除已同步的事项。")}</p>${remove}` : ""}
    </details>`
        : ""
@@ -2776,6 +2777,18 @@ async function act(b) {
   }
   if (a === "connect" && id === "gmail") return startGoogle(id);
   if (a === "connect") {
+    if (
+      id === "canvas" &&
+      !s.canvas &&
+      s.feed &&
+      !confirm(
+        schoolText(
+          "After a successful school sign-in and sync, replace the calendar checklist with Canvas assignments? Your personal tasks will stay.",
+          "学校登录并同步成功后，是否用 Canvas 作业替换日历订阅事项？个人任务会保留。",
+        ),
+      )
+    )
+      return;
     const { url } = await api("connect/" + id, {});
     if (id === "canvas") sessionStorage.schoolSignIn = "1";
     location.href = url;

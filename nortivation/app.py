@@ -704,7 +704,7 @@ def read(data: ReadNotices | None = None):
 def developer_state(s):
     auth = s["auth"].get("canvas", {})
     status = conn.dev_status(auth, now())
-    if status is None and not conn.DEV:
+    if status is None and (not conn.DEV or auth or conn.school_paused(s)):
         return None
     if status == "Connected":
         if s["error"] == DEV_ISSUES["Keychain unavailable"]:
@@ -964,7 +964,7 @@ def calendar_ready(s, generation):
         or releases.public()["status"] in ("downloading", "installing")
     ):
         return "discarded"
-    if conn.school_retry_after(s) or s.get("calendarRetry", 0) > now():
+    if conn.school_retry_after(s):
         return "waiting"
     return None
 
@@ -1000,16 +1000,24 @@ def save_calendar(url, generation, cancelled=lambda: False):
             return "failed"
         if cancelled():
             return "discarded"
-        if existing:
-            # Restore the very same subscription in its existing slot.
-            calendar_link.restore(existing, url)
-            ref = existing
-        else:
+        if not existing:
             ref = calendar_link.protect(url)
         with db() as s:
             problem = calendar_ready(s, generation)
-            if problem or cancelled() or s["zone"] != zone:
+            if (
+                problem
+                or cancelled()
+                or s["zone"] != zone
+                or s.get("calendarLink") != existing
+            ):
                 return problem or "discarded"
+            if existing:
+                # Serialize repair with removal. A late response must not recreate
+                # a Keychain item that the user deleted in another window.
+                ref = existing.copy()
+                calendar_link.restore(ref, url)
+                if cancelled():
+                    return "discarded"
             if ref:
                 s["calendarLink"] = ref
                 s.pop("calendarUrl", None)

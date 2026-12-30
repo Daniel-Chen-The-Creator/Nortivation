@@ -386,6 +386,7 @@ def token(provider):
     with db() as s:
         if provider == "canvas" and school_paused(s):
             raise DevelopmentPaused("Paused")
+        generation = s.get("schoolGeneration", 0)
         old = s["auth"][provider].copy()
     if provider == "canvas" and old.get("developer"):
         access = dev_access(old)
@@ -401,7 +402,14 @@ def token(provider):
         if s["auth"].get(provider) != old:
             raise ValueError("Connection changed")
         s["auth"][provider].update(changed)
-        return s["auth"][provider].copy()
+        result = s["auth"][provider].copy()
+        stale = provider == "canvas" and (
+            school_paused(s) or generation != s.get("schoolGeneration", 0)
+        )
+    # Keep a rotated refresh token even on pause, but issue no coursework read.
+    if stale:
+        raise DevelopmentPaused("Paused")
+    return result
 
 
 def pages(client, path, key, params):

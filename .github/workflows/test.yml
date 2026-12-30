@@ -23,6 +23,8 @@ jobs:
       - run: node --input-type=module --check < nortivation/web/power-automate.js
       - run: node --input-type=module --check < nortivation/web/flow-quick.js
       - run: node --check desktop/flow_portal.cjs
+      - run: node --check desktop/quercus_portal.cjs
+      - run: node --check checks/quercus_portal.cjs
       - run: node --check checks/flow_portal.cjs
       - run: node --check checks/mock_portal.cjs
   quick-setup:
@@ -44,6 +46,10 @@ jobs:
           test -x "$CHROMIUM"
           driver="$(python -c 'from nortivation.flow_assist import installed_driver; print(installed_driver())')"
           "$driver/node" checks/flow_portal.cjs "$driver/package" "$CHROMIUM"
+          "$driver/node" checks/quercus_portal.cjs "$driver/package" "$CHROMIUM"
           python -m checks.quick_setup
       - name: Resume, relaunch and pause a saved Quercus connection offline
-        run: CHROMIUM="$(command -v google-chrome)" python -m checks.quercus_resume
+        run: |
+          export CHROMIUM="$(command -v google-chrome)"
+          python -m checks.quercus_resume
+          python -m checks.school_settings

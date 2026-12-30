@@ -321,6 +321,36 @@ class SchoolSettings(unittest.TestCase):
         self.assertEqual(self.oauth(), "/#connected")
         self.assertIn("canvas-1-5", self.state()["tasks"])
 
+    def test_removed_calendar_is_not_recreated_by_a_late_repair(self):
+        self.connect()
+
+        def remove(req):
+            app.remove_calendar(1)
+            return httpx.Response(200, content=EVENT)
+
+        self.response = remove
+        self.assertEqual(app.save_calendar(URL, 1), "discarded")
+        self.vault.set_password.assert_called_once()
+        self.vault.delete_password.assert_called_once()
+        self.assertFalse(self.state()["feed"])
+        self.assertFalse(link._cache)
+
+    def test_pause_during_oauth_refresh_keeps_rotation_without_reading_courses(self):
+        with store.db() as s:
+            s["auth"]["canvas"] = dict(self.auth(), expires=1)
+
+        def rotate(*a, **kw):
+            app.change_saved_sync("pause", 0)
+            return dict(access="fake", refresh="rotated", expires=time.time() + 1000)
+
+        with patch.object(conn, "exchange", side_effect=rotate):
+            self.assertEqual(app.sync(), "discarded")
+        self.assertFalse(self.calls)
+        with store.db() as s:
+            self.assertEqual(s["auth"]["canvas"]["refresh"], "rotated")
+            self.assertTrue(conn.school_paused(s))
+        self.assertEqual(self.change("resume", 1), "synced")
+
     def test_failed_oauth_does_not_clear_calendar(self):
         self.connect()
         before = self.state()
