@@ -51,6 +51,7 @@ DEV_ISSUES = {
     "Rejected": "Quercus rejected the credential (HTTP 401). Replace it in Settings. Saved tasks kept.",
     "Session ended": "The temporary Quercus session ended. Saved tasks kept.",
     "Keychain unavailable": "Unlock your Mac Keychain and allow access, then choose Sync now. If the entry is missing, replace the credential. Saved tasks kept.",
+    "Account mismatch": "The saved Quercus account has changed. Check the original connection on this Mac. Saved tasks kept.",
 }
 
 
@@ -87,7 +88,8 @@ def is_current(s, source, generation, auth):
 def school_blocked(s, auth):
     label = conn.dev_status(auth, now())
     if label in DEV_ISSUES:
-        school_failure(s, label, DEV_ISSUES[label])
+        # Pausing and resuming never resets the school's retry deadline.
+        school_failure(s, label, DEV_ISSUES[label], after=conn.school_retry_after(s))
         return True
     return False
 
@@ -151,11 +153,13 @@ def school_error(s, auth, exc):
     )
 
 
-def sync(force_updates=False, *, scheduled=False):
+def sync(force_updates=False, *, scheduled=False, resume_generation=None):
     if not sync_lock.acquire(False):
         return "busy"
     try:
         with db() as s:
+            if resume_generation is not None:
+                set_mac_sync(s, "resume", resume_generation)
             source = conn.source_id(s)
             if not source:
                 return "unconfigured"
@@ -685,6 +689,8 @@ def developer_state(s):
     if status == "Connected":
         if s["error"] == DEV_ISSUES["Keychain unavailable"]:
             status = "Keychain unavailable"
+        elif s["error"] == DEV_ISSUES["Account mismatch"]:
+            status = "Account mismatch"
         elif (
             s["error"] == LEGACY_PAUSE
             or s["error"] in DEV_ISSUES.values()
@@ -695,8 +701,12 @@ def developer_state(s):
             )
         ):
             status = "Rechecking"
+    action = conn.mac_sync_action(auth, now())
     return dict(
         enabled=conn.DEV and conn.CANVAS == conn.QUERCUS,
+        macSync=dict(action=action, generation=s.get("schoolGeneration", 0))
+        if action
+        else None,
         restored=bool(
             status in ("Connected", "Rechecking", "Keychain unavailable")
             and not conn.DEV
@@ -708,6 +718,60 @@ def developer_state(s):
         expires=auth.get("expires") if status else None,
         remember=bool(auth.get("remember")),
     )
+
+
+def set_mac_sync(s, action, generation):
+    """Only change the existing Keychain connection. No global opt-in or .env write."""
+    auth = s["auth"].get("canvas", {})
+    if (
+        action not in ("resume", "pause")
+        or generation != s.get("schoolGeneration", 0)
+        or conn.mac_sync_action(auth, now()) != action
+        or (s["baseline"] and conn.source_id(s) != s["baseline"])
+    ):
+        raise HTTPException(409, "Connection changed. Check Quercus in Settings.")
+    s["schoolGeneration"] = generation + 1
+    conn._session.pop(auth["slot"], None)
+    if action == "resume":
+        auth["resumeOnMac"] = conn.resume_binding(auth)
+    else:
+        auth.pop("resumeOnMac", None)
+        school_blocked(s, auth)
+
+
+def change_mac_sync(action, generation):
+    if action == "resume":
+        return {"status": sync(force_updates=True, resume_generation=generation)}
+    # Invalidate an in-flight unlock or download even while sync_lock is held.
+    with db() as s:
+        set_mac_sync(s, action, generation)
+    return {"status": "paused"}
+
+
+@app.post("/api/quercus/saved-sync")
+async def saved_sync(request: Request):
+    if (
+        request.headers.get("origin") != conn.ORIGIN
+        or request.headers.get("content-type", "").split(";")[0] != "application/json"
+    ):
+        raise HTTPException(403, "Use Settings in the local planner.")
+    # Limit input to a click on the current connection. Never accept an
+    # account, path, flag, token or shell command from the page.
+    try:
+        if int(request.headers["content-length"]) > 256:
+            raise ValueError()
+        data = await request.json()
+        if (
+            not isinstance(data, dict)
+            or set(data) != {"action", "generation", "confirm"}
+            or data["action"] not in ("resume", "pause")
+            or type(data["generation"]) is not int
+            or data["confirm"] is not True
+        ):
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(422, "Choose an action in Quercus settings.") from None
+    return await run_in_threadpool(change_mac_sync, data["action"], data["generation"])
 
 
 def dev_input(obj, zone):
