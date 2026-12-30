@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  VERSION: '0.16.1'
+  VERSION: '0.17.0'
   PYTHONUTF8: '1'
 
 jobs:
@@ -123,17 +123,13 @@ jobs:
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          Settings → Quercus / Canvas → Resume sync · 恢复同步
+          Your daily workspace
 
-          - Paused? Open Settings → Quercus / Canvas → Resume sync · 恢复同步. On a Mac with a saved personal test connection, allow Keychain access if asked. Check that Last successful sync advances. Pause keeps saved tasks and your choice survives app updates.
-          - First time? Choose Sign in & sync calendar and sign in to your school in the separate Chrome or Edge window. Nortivation reads the private Quercus Calendar Feed link and keeps it on this computer. If unavailable, choose Use a calendar link and paste it from Calendar → Calendar Feed. No plugin or script.
-          - Calendar sync includes dated items. Full assignments and submission status require school-approved Canvas access. Expired or revoked access still requires renewal.
+          - Today brings the next class, course changes, due dates and focus timer together. Backgrounds follow your campus seasons automatically.
+          - This week keeps the timetable and selected tasks in view. Switching tabs never stops a focus session.
+          - Use Add task with just a title. Open Tasks for search or AI planner. Connections and account controls are in Settings.
 
-          一键恢复 Quercus
-
-          - 已有连接显示 Paused 时，在 Settings → Quercus / Canvas 点 恢复同步。如 Mac 询问，请允许访问钥匙串。上次成功同步时间更新后即已恢复。暂停会保留任务，更新应用会记住选择。
-          - 首次使用点 登录并同步日历，在独立窗口登录学校账号。若无法自动连接，可点 使用日历链接，粘贴学校 Calendar → Calendar Feed 中的私人链接。请勿分享链接。
-          - 日历同步包含带日期的事项。完整作业和提交状态需要学校批准的授权。已有 Outlook 设置可以继续使用。
+          今天可以直接看课表、待办和四季专注计时器。本周只显示安排，切换页面不会停止计时。新增任务只需填写标题。
 
           Update or install
 

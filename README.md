@@ -19,7 +19,7 @@ Python and the runtime libraries are included. No Terminal, Git or VS Code is re
 On Mac, check **Apple menu → About This Mac** for the chip. These builds have no Apple Developer ID notarization or Windows publisher certificate. Your system may warn or block the app. Check the release and its SHA256SUMS.txt before installing. You can also use the source instructions below.
 
 1. Quit any previous Nortivation server, including the optional Mac login job, before switching versions. The app uses the same local profile as the original launcher. If you used a project-specific `.env`, review it and put only the settings you need in `~/.nortivation/.env` before opening the desktop app. Never distribute that file.
-2. Open **Nortivation**. It opens [your planner](http://127.0.0.1:8765) in the default browser. Choose **Upload PDF** or **Add task**. ChatGPT, Google and Canvas are optional. Open **AI planner** to see what to do next, even without a login.
+2. Open **Nortivation**. [Your planner](http://127.0.0.1:8765) opens in your default browser on **Today**. Choose **Import** to add your first timetable, or choose **Add task** and enter a title. You can start without an account.
 3. Minimize the control window to keep reminders on while the computer is awake. **Open planner** restores the page. **Quit** or closing the control window stops the local service. Closing the browser tab alone keeps it running.
 4. To uninstall, quit the app. Remove the Mac app from Applications or uninstall Nortivation in Windows Settings. Your local profile stays on your computer.
 
@@ -33,7 +33,7 @@ Before an in-app upgrade, Nortivation verifies the platform download against the
 
 ## Using a class card
 
-1. Select a class in **Week** or **Agenda**. The card shows this occurrence's time and original room, matching course notices and up to six open deadlines from that date through the following 14 days. Open the source before acting on a move, cancellation or quiz. Uncertain dates and sections remain in **Course updates → Check**.
+1. Open **This week** and select a class in **Week** or **Agenda**. The card shows this occurrence's time and original room, matching course notices and up to six open deadlines from that date through the following 14 days. Open the source before acting on a move, cancellation or quiz. Uncertain dates and sections remain in **Course updates → Check**.
 2. Open **Add notes or analyze course material**. Write and save notes locally. **Use class notices** adds matched excerpts. **Get syllabus** requests available syllabus text for your matching Canvas course. **Add PDF** reads up to 40 pages of selectable text locally from a file up to 6 MB. Check the suggested week and edit down to the relevant text. You can paste an outline or a weekly reading list.
 3. **Preview AI request** shows the outgoing text, class date and week. Check the excerpt and remove personal or restricted material before sending to a connected ChatGPT plan or an optional Codex CLI. You can also copy the request. Verify every quote and date before **Append to notes → Save notes**. AI cannot cancel a class.
 
@@ -72,34 +72,36 @@ On a Mac with login startup enabled, remove the old job with `python3 mac_backgr
 
 ## Your first week
 
-Start with an empty calendar. Existing local data survives an update. To update a Git clone, stop the old server, run `git pull --ff-only` and restart the launcher.
+Use **Today** for the day's schedule and timer, **This week** to plan a week, and **Tasks** to search and filter your full list. Existing local data survives an update. To update a Git clone, stop the old server, run `git pull --ff-only` and restart the launcher.
 
-- **Upload PDF** builds a draft timetable. Check dates and alternating labs, then save.
-- In **Your courses** next to the calendar, select an imported course or add a name like “Robotics” with **+**. The pencil renames a custom course or project. **Remove** hides it from this list and keeps the classes, tasks and study history. Add the same name to restore it.
-- In **Add an assignment**, choose the course or **Personal · no course**. Enter a name, check the deadline, estimate the hours and set a priority. Click **Add assignment** to see it on the calendar and in **Weekly to-do**. Choose **No deadline** to keep it in that week's list only. Select a personal task to edit it later. On narrow screens, use **Add assignment** above the calendar to jump to the form.
-- **Weekly to-do** accepts a goal with just a name. Click a free time in the week grid to schedule a task. On a phone choose **+** next to a day. A study block and a deadline can be on different days. Select the task to edit or delete it.
-- Below **Study plan**, click a **Quercus suggestions** card to add it to **My tasks**. You can also type a task name in the lower row and press **Add**. Your manual goals and calendar bookings already count as choices. Use **Tasks → +** to select other work for the week you were viewing.
+- **Import** appears on **Today** until you save a timetable. You can always import from **This week** or **Settings → Timetable & data**. Check the draft's dates and alternating labs before saving.
+- In **This week → Your courses**, select an imported course or add a name like “Robotics” with **+**. The pencil renames a custom course or project. **Remove** hides it from this list and keeps the classes, tasks and study history. Add the same name to restore it.
+- On **This week**, expand **Add an assignment** for course work. Choose a course or **Personal · no course**, enter a name and review the deadline, effort and priority. Select **No deadline** to keep it undated, then click **Add assignment**.
+- **Add task** requires only a title. You can add details later. To schedule a study block, select an empty time in **This week** or choose **+** beside a day in **Agenda**. The study block and deadline can fall on different days.
+- On **This week**, find **My tasks** and suggestions beside the calendar, or below it on narrow screens. Choose a **Quercus suggestions** card or enter a goal in **My tasks**. Manual goals and calendar bookings already count as picks. To include another task, select the week first, then choose **+** beside the task in **Tasks**.
 - Hover over a card in **My tasks** and click **×** to remove it from this week. Keyboard users can tab to the button. On touchscreens it stays visible. Upcoming auto-generated blocks for that task in this week are cleared. The original task, deadlines, alerts, fixed calendar times, other weeks and study records stay intact. A running timer continues until you pause or finish it.
-- In **Focus timer**, the arrow opens a list of open tasks in **My tasks**. Only the magnifying glass opens search. Type a task or course name and press Enter to choose the first result. Select **General study** for untied time or press play beside a weekly task to start directly. The clock includes time with the tab closed or the computer asleep. Pause before leaving. **Finish** ends the session. **History** lets you edit or delete saved intervals. Marking a task complete ends its active timer.
-- **Sign in** is optional. One student uses one local database. Signing in verifies an identity on that computer. It does not lock the app, separate users, sync devices or authorize email or model usage.
+- **Focus timer** appears only on **Today**, where it stays visible even before you start a session. Its built-in backgrounds change automatically by month in your campus time zone, even offline. Spring runs March–May, summer June–August, autumn September–November and winter December–February. Switching to **This week** hides the timer while it keeps running. Return to **Today** to see the elapsed time.
+  - The arrow lists open tasks picked for the current week in your campus time zone. Browsing another week leaves that list unchanged. Use the magnifying glass to search by task or course and press Enter to choose the first result. Choose a task or **General study**, then press play. The clock includes time with the tab closed or the computer asleep. Pause before leaving. **Finish** ends the session. **History** lets you edit or delete saved intervals. Marking a task complete ends its active timer.
+- To refresh school data, open **Settings → Quercus / Canvas → Sync now**. If the connection is paused, select **Resume sync**.
+- **Settings → Sign in** is optional. One student uses one local database. Signing in verifies an identity on that computer. It does not lock the app, separate users, sync devices or authorize email or model usage.
 
 Select the campus time zone in Settings before importing. The default is Toronto. Class times follow campus wall time. Deadlines represent instants and convert when you change zones.
 
 ## Plan a week on the calendar
 
-1. Use the arrows beside **Weekly to-do** or choose any date under **Study plan → Starting**. The dashboard always shows the Monday–Sunday week containing that date. Click the week number or **Set term** to enter semester dates or jump to a saved term. The week containing the first teaching day is week 1. Reading weeks count. Only the active timetable supplies recurring classes. Nortivation remembers earlier term dates when you import a later timetable.
-2. Choose work in **My tasks**. Click **Generate plan** above the calendar. This runs locally without a sign-in. It schedules the open tasks you picked for this week, using deadlines first and priority to break ties. It deducts tracked study time and upcoming fixed blocks. An unscheduled goal without an estimate gets an hour.
+1. Open **This week** and use the arrows to move between Monday–Sunday weeks. You can also expand **Study plan** below the calendar and select a date under **Starting**. Click the week number or **Set term** to enter semester dates or jump to a saved term. The week containing the first teaching day is week 1. Reading weeks count. Only the active timetable supplies recurring classes. Nortivation remembers earlier term dates when you import a later timetable.
+2. Choose work in **My tasks** and open **Study plan**. It starts collapsed when there is no saved plan. Click **Generate plan**. This runs locally without a sign-in. It schedules the open tasks you picked for this week, using deadlines first and priority to break ties. It deducts tracked study time and upcoming fixed blocks. An unscheduled goal without an estimate gets an hour.
 3. **Availability** sets a daily study window and separate limits for Monday through Sunday. Defaults are 08:00–22:00 and two hours a day. Set zero hours for a day off. Sessions last up to 60 minutes with a 15-minute gap before the next generated session. The planner skips classes, fixed tasks and past times. If work cannot fit, review the highlighted tasks, change availability or adjust deadlines.
-4. Select a block to open the task and start its timer. **Regenerate plan** recalculates upcoming blocks for this week. **Availability → Clear upcoming study blocks** keeps your tasks, fixed times and history. Past weeks show saved plans when available. The app cannot reconstruct weeks you never planned. The arrow on the right folds the card.
+4. Select a block to open its task. Return to **Today** to time work on a current-week task. **Regenerate plan** recalculates upcoming blocks for this week. **Availability → Clear upcoming study blocks** keeps your tasks, fixed times and history. Past weeks show saved plans when available. The app cannot reconstruct weeks you never planned. The arrow on the right folds the card.
 
-The four totals above the plan follow the selected week. Planned time includes fixed and generated blocks. The separate **AI planner** tab offers optional ChatGPT advice for the next seven days.
+Planned time includes fixed and generated blocks. For optional ChatGPT advice about the next seven days, open **AI planner** from **Tasks** or **This week → Study plan**.
 
 ## Import a term
 
 1. Export the ACORN weekly timetable to a text-based PDF using your browser's print feature. Use one term per file, with English weekday headings and selectable course text. Uploads are limited to 6 MB and 8 PDF pages. Only open trusted documents.
-2. Choose **Upload PDF → Choose file**. Review the parsed rows. The parser groups text by weekday and course coordinates. ACORN times from 1 to 7 without AM/PM are interpreted as afternoon or evening. Verify late classes, overlaps, rooms and sections. Scans, other universities' PDFs, exam lists and unusual layouts may need manual entry.
+2. Choose **This week → Import → Choose file**. Review the parsed rows. The parser groups text by weekday and course coordinates. ACORN times from 1 to 7 without AM/PM are interpreted as afternoon or evening. Verify late classes, overlaps, rooms and sections. Scans, other universities' PDFs, exam lists and unusual layouts may need manual entry.
 3. Confirm official teaching dates. The suggested dates are broad month boundaries. Enter holidays and reading days using comma-separated dates such as `2027-02-15, 2027-02-16`. Week 1 begins on the Monday containing your first date. Pick weeks 1, 3… or 2, 4… for alternating classes. Skipped days do not renumber weeks.
-4. Save and switch weeks to check the result. Click a class to edit the timetable. Click a weekday header for that day's classes and tasks. **Export .ics** creates a snapshot of class occurrences and open dated tasks. Import snapshots into a separate calendar to avoid duplicates. Export before replacing a term. Personal tasks survive replacement.
+4. Save and switch weeks to check the result. Use **Settings → Timetable & data → Edit classes** to edit the timetable. Click a weekday header for that day's classes and tasks. **Export .ics** creates a snapshot of class occurrences and open dated tasks. Import snapshots into a separate calendar to avoid duplicates. Export before replacing a term. Personal tasks survive replacement.
 
 For other schools, use **Enter manually** or edit [examples/timetable.csv](examples/timetable.csv). Use UTF-8, the supplied headers, full English weekday names, 24-hour `HH:MM` and repeat values `1` for weekly, `2` for odd weeks, `3` for even weeks. Maximum 250 meetings. A day cannot span midnight.
 
@@ -128,7 +130,7 @@ Feed events become dated checklist entries using DTSTART. All-day items use 23:5
 
 In **Settings → Quercus / Canvas**, check the last successful sync, course count, assignment count and open items. Use **Sync now** after a change. Active courses appear in **Your courses** even if the instructor has not published an assignment.
 
-**Quercus suggestions** uses synced Canvas assignments. With a timetable saved, suggestions are limited to matching courses and term dates. The list shows open work due in the selected week and matching undated work for the week of the last sync. Without a timetable only dated work is suggested. An .ics feed cannot provide assignment status. See **Tasks** for the full list. Deadlines and reminders remain active even if you skip a suggestion. Your picks stay with the week you chose when the same account syncs again.
+**This week → Quercus suggestions** lists synced Canvas assignments. With a timetable saved, suggestions are limited to matching courses and term dates. The list shows open work due in the selected week and matching undated work for the week of the last sync. Without a timetable only dated work is suggested. An .ics feed cannot provide assignment status. See **Tasks** for the full list. Deadlines and reminders remain active even if you skip a suggestion. Your picks stay with the week you chose when the same account syncs again.
 
 Open a synced task to see the submission state reported by Canvas. Missing data shows as **Unknown**. Use **Save estimate & priority** to customize local planning, then generate a study plan. Local estimates and check marks survive refreshes while the item remains in the same account. They never submit work to school. Check **Tasks → Done** for completed records.
 
@@ -147,8 +149,8 @@ For the original developer setup or a source launch, use these steps.
 ## Course updates on your calendar
 
 1. Save the timetable for the current term with the correct dates, sections and alternating weeks. With an eligible Canvas API connection, open **Settings → Quercus / Canvas → Sync now**. This also requests a background check of course material. A calendar feed alone cannot supply these notes.
-2. On **Weekly calendar**, open **Course updates** or select a marked class in **Week** or **Agenda**. **Change** suggests a schedule change. **Topic** shows class content. **Prepare** highlights actions such as bringing a lab kit. General announcements appear on their posting date. A dated note without a matching class can appear in the **Notes** row.
-3. Open **All** for other weeks or **Check** for uncertain or saved results. Use **Open original on Canvas** to confirm the date and section before skipping a class. Edit the suggested text and choose **Add to weekly to-do** if you want a local goal. The original timetable, generated study blocks and exports stay unchanged by markers. Class emails are a separate opt-in.
+2. In **This week**, open **Course updates** or select a marked class in **Week** or **Agenda**. **Change** suggests a schedule change. **Topic** shows class content. **Prepare** highlights actions such as bringing a lab kit. General announcements appear on their posting date. A dated note without a matching class can appear in the **Notes** row.
+3. Open **All** for other weeks or **Check** for uncertain or saved results. Use **Open original on Canvas** to confirm the date and section before skipping a class. To create a local goal, edit the suggested title and add it to the week. The original timetable, generated study blocks and exports stay unchanged by markers. Class emails are a separate opt-in.
 4. Use **Hide note** to dismiss a result. In Settings you can restore hidden notes, see unavailable sources or turn off markers while keeping assignment sync. Replacing the timetable or changing the campus zone clears the note cache and hidden list for a fresh match.
 
 Nortivation checks visible [announcements](https://developerdocs.instructure.com/services/canvas/resources/announcements) from the past 28 days on the normal sync cycle. [Module](https://developerdocs.instructure.com/services/canvas/resources/modules) and item titles and [page](https://developerdocs.instructure.com/services/canvas/resources/pages) text refresh about every 15 minutes by default. Rate limits, permissions, sleep and network problems can delay or prevent checks. Saved copies lose their class badges until refreshed. Successful checks replace the corresponding results, including edits and removals. Each course source is limited to 350 documents and 120 notes per scan. Long documents and complex tables may be incomplete.
@@ -180,7 +182,7 @@ For a configured desktop client, choose **Connect Outlook → Continue with Micr
 
 - Check the last successful sync in Settings. Direct Inbox sync runs about every five minutes while open and awake. **Pause** persists across restarts. **Resume** catches up. The optional morning brief appears in Notifications once per account during the campus morning window after a successful check.
 - Open a dated class badge or use **Notifications → Review** to compare short evidence and any conflicting dates. The original timetable stays intact. **Open in Outlook** uses a validated Microsoft link when available.
-- Below **Study plan**, choose **Add to this week** in **Study suggestions**. Only selected work enters **My tasks** and the weekly focus pickers. The × removes that week's selection and preserves the task, deadline and timer history. For conflicting Quercus deadlines, choose the source explicitly.
+- In **This week → Study suggestions**, choose **Add to this week**. The task appears in **My tasks** for the selected week. Picks for the current campus week are available in **Today → Focus timer**. The × in **My tasks** removes that week's selection and preserves the task, deadline and timer history. For conflicting Quercus deadlines, choose the source explicitly.
 - **Privacy & access** lets you clear saved details, disconnect or opt in to a one-item ChatGPT summary with a masked preview and separate confirmation. No automatic forwarding or mailbox changes. Keep your profile and backups private. See [Outlook data handling](SECURITY.md#outlook-course-mail).
 
 Use the desktop or source app on the computer running the planner. Its loopback address is local to that computer. A narrow browser view does not give a phone access to the service.
@@ -210,10 +212,12 @@ Only one email method is active. Disconnect it before switching. New alerts star
 
 ## Optional sign-in
 
+Open **Settings → Sign in** to choose an account.
+
 - **Continue with ChatGPT** offers plan access through the [official open-source flow](https://developers.openai.com/siwc/token-sharing-open-source). Use **Sign in only** for identity without AI access. Both use a loopback callback. Your installation ID and account registration stay on the device.
 
 - **Google sign-in** verifies your email only. On a configured device, **Continue with Google** opens Google directly. See [Google setup](#google-setup) for first use.
-- **My account → Sign out** clears the local identity, stops background AI and removes the local plan tokens. Check connected apps in ChatGPT if remote revocation fails. Gmail, Canvas, the local Codex CLI and their grants are independent. See [SECURITY.md](SECURITY.md) for storage and removal. Share only the public download link. Never distribute your configured folder or personal data directory.
+- **Settings → My account → Sign out** clears the local identity, stops background AI and removes the local plan tokens. Check connected apps in ChatGPT if remote revocation fails. Gmail, Canvas, the local Codex CLI and their grants are independent. See [SECURITY.md](SECURITY.md) for storage and removal. Share only the public download link. Never distribute your configured folder or personal data directory.
 
 ## Google setup
 
@@ -221,7 +225,7 @@ Skip this section for desktop alerts or Apple Mail. Nortivation ships without Go
 
 1. For personal use, open [Google Cloud](https://console.cloud.google.com/auth/clients), select your project, set up its audience and add your email as a test user if needed. For API email alerts, [enable Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) in the same project.
 2. Choose **Create client → Desktop app**, name it Nortivation and download the client JSON. Keep it outside the repository. Desktop clients use a loopback redirect and require no manual redirect entries.
-3. Choose **Sign in → Google sign-in** or **Settings → Study reminders → Set up Gmail** (on Mac, **Google setup**). Select or drop the file once. Authorization opens for your chosen action. The app requests Gmail send access only for Gmail reminders. A testing grant may expire or an administrator may restrict it.
+3. Choose **Settings → Sign in → Google sign-in** or **Settings → Study reminders → Set up Gmail** (on Mac, **Google setup**). Select or drop the file once. Authorization opens for your chosen action. The app requests Gmail send access only for Gmail reminders. A testing grant may expire or an administrator may restrict it.
 4. To change the imported file, disconnect Gmail and use **Settings → Google settings → Forget imported Google file**. Revoke existing permissions separately in your Google account.
 
 Previously configured web clients and local `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in `.env` still work. Web clients need `http://127.0.0.1:8765/callback/google` for login and `http://127.0.0.1:8765/callback/gmail` for email. Restart after editing environment settings. Do not distribute private credentials.
@@ -230,7 +234,7 @@ Previously configured web clients and local `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_
 
 ## Study plan with your ChatGPT account
 
-Open **AI planner**. Start with a weekly task or explore the study tools. The original calendar, weekly task picks, focus timer and local plan generator work without an account.
+Open **AI planner** from **Tasks** or **This week → Study plan**. Start with a weekly task or explore the study tools. The original calendar, weekly task picks, focus timer and local plan generator work without an account.
 
 1. Choose **Connect ChatGPT → Continue with ChatGPT** to request plan access. Complete the permission screen on OpenAI. Account, plan, rollout and workspace restrictions apply. The app uses your eligible allowance or permitted credits. It has no access to your ChatGPT conversations. Use **Manage usage** to check limits.
 2. For **Ask about my week**, inspect the week checkbox and the preview. This mode can include up to 20 task names, due dates and busy times. The last three exchanges stay in this tab and are included in follow-ups. **Clear chat** removes that context. Including saved study preferences is optional.

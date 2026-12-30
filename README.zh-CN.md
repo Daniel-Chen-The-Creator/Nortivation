@@ -17,7 +17,7 @@
 Mac 在苹果菜单的“关于本机”里查看芯片。当前安装包未经 Apple Developer ID 签名和公证，也没有 Windows 发布者证书，系统可能会提示或阻止启动。请核对发布来源与 SHA256SUMS.txt，也可使用下方的源码方式。
 
 1. 升级前先退出旧程序，使用 Mac 后台自启的用户需要先停用旧服务。桌面版沿用原有本地数据库。若原来在项目里配置过 `.env`，请先核对并仅将需要的设置放入 `~/.nortivation/.env`，切勿分享。
-2. 打开 Nortivation，默认浏览器会自动打开[学习网站](http://127.0.0.1:8765)。点 **Upload PDF** 上传课表，或点 **Add task** 创建任务。账号连接仍需个人单独配置。
+2. 打开 Nortivation，默认浏览器会自动进入[学习网站](http://127.0.0.1:8765)的 **Today**。首次使用可以点 **Import** 导入课表，或点 **Add task** 输入任务标题，无需登录。
 3. 关掉浏览器标签页后，保持电脑唤醒并最小化小窗口即可继续提醒。点 **Open planner** 重新打开网页。点 **Quit** 或关闭小窗口会停止同步和提醒。
 4. 要卸载时先退出程序。Mac 从应用程序中移除，Windows 在设置的已安装应用中卸载。卸载会保留个人数据。
 
@@ -29,7 +29,7 @@ Mac 建议使用可写的 Applications 文件夹，Windows 使用默认的个人
 
 ## 查看某一节课
 
-1. 在 **Week** 或 **Agenda** 点一节课，查看时间、原教室、课堂主题、阅读、准备事项、要带的东西，以及从当天起两周内最近的六项未完成作业。停课、换教室、改时间或小测请点 **Original** 核实。无法确定日期或班号时看 **Course updates → Check**。
+1. 打开 **This week**，在 **Week** 或 **Agenda** 点一节课，查看时间、原教室、课堂主题、阅读、准备事项、要带的东西，以及从当天起两周内最近的六项未完成作业。停课、换教室、改时间或小测请点 **Original** 核实。无法确定日期或班号时看 **Course updates → Check**。
 2. 展开 **Add notes or analyze course material**，可以直接手写和保存笔记。点 **Use class notices** 选用匹配的公告摘录，**Get syllabus** 从已连接的 Canvas 获取可用大纲，**Add PDF** 在本机读取可选中文字的 PDF，文件不超过 6 MB，最多取前 40 页。还可粘贴每周安排。请核对周次、日期和班号。
 3. 点 **Preview AI request** 查看日期、周次和文本。删掉个人信息和禁止分享的内容。可以使用已授权的 ChatGPT 套餐，也可以通过自己安装的 Codex CLI 发送，或点 **Copy request** 手动使用。核对引文后点 **Append to notes → Save notes**，只保存这一节的笔记。
 
@@ -37,8 +37,8 @@ Mac 建议使用可写的 Applications 文件夹，Windows 使用默认的个人
 
 1. 安装 [Python 3.12](https://www.python.org/downloads/)，也支持 3.11 和 3.13。将压缩包解压，把 Nortivation 文件夹放到固定位置。
 2. 双击 `Nortivation.command`。如果 Mac 无法直接打开启动文件，在终端输入 `cd `，留一个空格，将 Nortivation 文件夹拖入终端，按回车。再运行 `sh start.sh`。
-3. 启动完成后会自动打开网站。如未打开，请访问 [http://127.0.0.1:8765](http://127.0.0.1:8765)。请使用这个完整地址。右上角齿轮可以切换校园时区。
-4. 首次打开是空白周历。以后重复第 2 步即可。按 Control+C 停止服务。已有 Git 版本可先停服，在项目文件夹运行 `git pull --ff-only`，然后 `sh start.sh`。升级会保留本机数据。
+3. 启动完成后会自动打开网站。如未打开，请访问 [http://127.0.0.1:8765](http://127.0.0.1:8765)。请使用这个完整地址。在 **Settings** 可以切换校园时区。
+4. 首次打开会进入 **Today**。以后重复第 2 步即可。按 Control+C 停止服务。已有 Git 版本可先停服，在项目文件夹运行 `git pull --ff-only`，然后 `sh start.sh`。升级会保留本机数据。
 
 Windows 用户可安装带 Python Launcher 的 Python，运行 `start.cmd`。Linux 用户可使用与 Mac 相同的启动命令。
 
@@ -60,41 +60,45 @@ sh start.sh
 
 ## 打开后就能使用
 
-- 点 **Upload PDF**，或把 PDF 拖进首页上传框。核对后点 **Save timetable**。
-- 在周历右侧的 **Your courses** 点课程名，就能直接为这门课加作业。也可以输入“机器人项目”“读书”等自定义名称，点 **+** 添加。铅笔可以改自定义名称。**Remove** 只从列表移除，保留课表、任务和计时记录。重新添加同名课程即可恢复。
-- 在 **Add an assignment** 填写任务名，确认截止时间、预计小时数和优先级，点 **Add assignment**。作业会出现在周历和本周待办里，点开自建任务可以修改。个人任务可以选 **Personal · no course**，点 **No deadline** 可只放进本周待办。手机上点日历上方的 **Add assignment** 即可跳到表单。
-- 只想记件事，在 **Weekly to-do** 输入名字后回车。要安排具体时间，直接点周历的空白格。手机上点日期旁的 **+**。学习时段和截止日期可以分别填写。
-- 在 **Study plan** 下方点上栏 **Quercus suggestions** 里的作业卡，任务就会加入下栏 **My tasks**。也可以在下栏直接输入任务名，点 **Add**。手动添加的本周目标和周历任务会直接加入。要提前做下周的作业，可以先选好要学习的那一周，再去 **Tasks** 点作业旁的 **+**。
+在 **Today** 查看当天日程和计时器，在 **This week** 安排一周的学习，在 **Tasks** 搜索和筛选全部任务。
+
+- 尚未保存课表时，**Today** 会显示 **Import**。也可以随时从 **This week** 或 **Settings → Timetable & data** 点 **Import**。核对导入结果后点 **Save timetable**。
+- 在 **This week → Your courses** 点课程名，就能直接为这门课加作业。也可以输入“机器人项目”“读书”等自定义名称，点 **+** 添加。铅笔可以改自定义名称。**Remove** 只从列表移除，保留课表、任务和计时记录。重新添加同名课程即可恢复。
+- 在 **This week** 展开 **Add an assignment**，选择课程或 **Personal · no course**，填写名称，核对截止时间、预计用时和优先级。没有截止时间可以选 **No deadline**，然后点 **Add assignment**。
+- 点 **Add task**，只填标题就能保存，其余信息可以稍后再补。要安排学习时段，在 **This week** 点周历空白格，或在 **Agenda** 点日期旁的 **+**。学习时段和截止日期可以不同。
+- 在 **This week** 的周历旁可以看到 **My tasks** 和任务建议，窄屏时它们在周历下方。点 **Quercus suggestions** 中的作业卡即可加入 **My tasks**，也可以直接在这里输入目标。手动添加的目标和日历安排会自动加入。要选其他任务，先切到目标周，再去 **Tasks** 点任务旁的 **+**。
 - 把鼠标移到 **My tasks** 里的卡片上，点击 **×** 可移出当周。键盘用 Tab 可以选到这个按钮，触屏上会一直显示。移出时会取消当周尚未开始的对应自动排程，原任务、截止提醒、手动安排的时间、其他周的选择和计时历史都会保留。正在运行的计时器需要自行暂停或结束。
-- **Focus timer** 的下拉箭头列出当周 **My tasks** 里未完成的任务。点放大镜才打开搜索，可按任务名或课程名搜索，回车选择第一项。也可以选 **General study** 自由学习，或点本周待办旁的播放键直接计时。**Pause** 暂停，**Resume** 继续，**Finish** 结束，**History** 可以改时间或删记录。关网页、电脑休眠也计时，离开前请暂停。完成或删除任务会结束这项计时，保留已记录时间。
+- **Focus timer** 只在 **Today** 显示，尚未开始计时时也会保留在这里。内置背景按校园时区的月份自动切换，3–5 月为春季，6–8 月为夏季，9–11 月为秋季，12 月至次年 2 月为冬季，无需联网。切到 **This week** 会隐藏计时器，正在进行的计时不会中断。回到 **Today** 就能看到累计时间。
+  - 下拉箭头只列出按校园时区计算的本周已选且未完成的任务，翻看其他周不会改变这个列表。点放大镜可按任务名或课程名搜索，回车选择第一项。选择任务或 **General study** 后点播放键开始计时。**Pause** 暂停，**Resume** 继续，**Finish** 结束，**History** 可以改时间或删记录。关网页、电脑休眠也计时，离开前请暂停。完成或删除任务会结束这项计时，保留已记录时间。
+- 在 **Settings → Quercus / Canvas** 点 **Sync now** 可手动同步。连接已暂停时，点 **恢复同步**。
 
 ## 查看和生成周计划
 
-1. 在 **Weekly to-do** 旁点左右箭头翻周，或者在 **Study plan** 的 **Starting** 选择任意日期。待办、四项统计、学习计划和日历会一起跳到该日期所在的周一至周日。
+1. 打开 **This week**，用左右箭头翻周。也可以展开周历下方的 **Study plan**，在 **Starting** 选择日期。任务和计划会切换到该日期所在的周一至周日。
 2. 点周数或 **Set term** 可填写学期起止日期、提前设定下学期或跳到已设学期。导入课表时请核对第一天。开学当周是第 1 周，之后每周一加一，阅读周照常计数。替换课表时会保留往期学期日期，重复上课时间只来自当前课表。
-3. 在 **My tasks** 选好本周任务，点 **Generate plan**。系统只为当周选中的未完成任务生成学习时段。本地排程无需登录。它先看截止时间，同一截止时间优先安排高优先级任务。已有计时和手动安排的时段会抵扣预计时长。没有填写预计时长且未排时间的任务默认安排 1 小时。
+3. 在 **My tasks** 选好本周任务，展开 **Study plan**，点 **Generate plan**。没有已保存的计划时，计划卡默认收起。系统只为当周选中的未完成任务生成学习时段。本地排程无需登录。它先看截止时间，同一截止时间优先安排高优先级任务。已有计时和手动安排的时段会抵扣预计时长。没有填写预计时长且未排时间的任务默认安排 1 小时。
 4. **Availability** 可以设置每天最多学几小时及允许的起止时间。默认每天 2 小时，可在早 8 点至晚 10 点之间安排，设为 0 表示休息。每段最多 60 分钟，下一段自动安排的学习至少间隔 15 分钟。系统会避开课程、固定任务和已过去的时段。黄色提示列出排不下的任务和所需时间。
-5. 点学习块即可打开任务并开始计时。**Regenerate plan** 只重排所选周接下来的学习块。**Availability → Clear upcoming study blocks** 可以取消本周剩余的自动安排，保留手动时段、任务和计时。过去的周可以回看已保存的计划，未生成过的计划无法补回。右上角箭头可收起计划卡。
+5. 点学习块可打开任务。要给本周任务计时，请回到 **Today**。**Regenerate plan** 只重排所选周接下来的学习块。**Availability → Clear upcoming study blocks** 可以取消本周剩余的自动安排，保留手动时段、任务和计时。过去的周可以回看已保存的计划，未生成过的计划无法补回。右上角箭头可收起计划卡。
 
-**Planned tasks** 合计固定任务和自动学习块。导航栏的 **AI planner** 另行提供未来七天的 ChatGPT 建议。
+计划用时包括固定时段和自动安排的学习块。要获取未来七天的 ChatGPT 建议，可以从 **Tasks** 或 **This week → Study plan** 打开 **AI planner**。
 
 ## 可选登录
 
-右上角 **Sign in** 支持自己的 ChatGPT 或 Google 账号。每台电脑的数据独立。登录用于确认身份，所有人共用同一台电脑上的一份本地数据。退出账号不会锁住日历或清除学习记录，也不会断开另行授权的 Gmail、Canvas 或 Codex。请使用自己的操作系统账户。
+**Settings → Sign in** 支持自己的 ChatGPT 或 Google 账号。每台电脑的数据独立。登录用于确认身份，所有人共用同一台电脑上的一份本地数据。退出账号不会锁住日历或清除学习记录，也不会断开另行授权的 Gmail、Canvas 或 Codex。请使用自己的操作系统账户。
 
 - **Continue with ChatGPT** 走[官方开源应用授权流程](https://developers.openai.com/siwc/token-sharing-open-source)。选择 **Sign in only** 只确认身份。要让 AI 帮你学习，还需允许使用自己的 ChatGPT 套餐。退出登录会删除本地的套餐令牌并关闭自动课程分析。如果远程撤销失败，请在 ChatGPT 中检查授权。
 
 - **Google sign-in** 只用来验证邮箱。已配置的电脑可直接点 **Continue with Google**，首次配置见下方「提醒和 Gmail」。仅使用课表、Quercus 或 Mac 自带邮件提醒时，可以跳过 Google 登录。
 
-分享时直接发顶部下载链接。请勿发送已经配置过的文件夹、密钥、个人课表或数据库。
+分享时直接发本指南顶部的公开下载链接。请勿发送已经配置过的文件夹、密钥、个人课表或数据库。
 
 ## 导入课表
 
 在 ACORN 的 Timetable & Exams 页面打印每周课表并保存 PDF。一次导入一个学期，使用可选中文字、带英文星期标题的课表，文件不超过 6 MB 和 8 页。扫描图、单独考试安排、其他学校的 PDF 和特别复杂的重叠排版可能识别不全。其他学校可下载 CSV 模板或手动填写。
 
-- 导入后先核对课程、班号、教室和时间。自动填写的学期日期仅为月份范围，请按学院校历填写第一天和最后一天。
+- 点 **This week → Import → Choose file**，导入后先核对课程、班号、教室和时间。自动填写的学期日期仅为月份范围，请按学院校历填写第一天和最后一天。
 - **Week 1** 从第一天所在周的周一算起。隔周实验课必须按课程大纲选 **Weeks 1, 3…** 或 **Weeks 2, 4…**。遇到 Reading Week 和节假日，在 **No classes on** 输入用英文逗号分隔的日期。跳过日期不会改变单双周顺序。
-- 点 **Save timetable** 保存。点击某一天的日期查看课程和当天截止任务。点击课程可以修改。**Agenda** 适合小屏浏览。
+- 点 **Save timetable** 保存。点击某一天的日期查看课程和当天截止任务。需要修改时打开 **Settings → Timetable & data → Edit classes**。**Agenda** 适合小屏浏览。
 - 网站只保留一份当前课表。换学期前可以用 **Export .ics** 导出上课安排和有日期的未完成任务。它是一次性快照，重复导入其他日历可能产生重复事件。
 
 ## 连接 Quercus
@@ -114,8 +118,8 @@ sh start.sh
 ### 确认同步成功
 
 - 在 **Settings → Quercus / Canvas** 查看上次成功同步时间，点 **Sync now** 手动检查。API 模式下能看到课程数、作业数和未完成数。没有发布作业的在读课程也会出现在 **Your courses**。
-- **Quercus suggestions** 按已同步的 Canvas 作业生成。保存课表后，只推荐与该学期和课程相符、在所选周截止的未完成作业。符合条件的无截止日期作业会在最近一次同步所在周推荐。没有课表时，只根据明确的截止日期推荐。单独订阅日历无法提供作业状态。全部任务仍可在 **Tasks** 查看，未选作业的截止提醒也会保留。同一账号重新同步时会保留已选作业所属的周。
-- 点作业查看 Canvas 返回的提交状态。缺少数据时显示 **Unknown**。已完成的作业在 **Tasks → Done**。点 **Save estimate & priority** 可给同步作业设定本地预计用时和优先级，再回日历生成学习计划。勾选完成不会替你向学校提交作业。
+- **This week → Quercus suggestions** 按已同步的 Canvas 作业生成。保存课表后，只推荐与该学期和课程相符、在所选周截止的未完成作业。符合条件的无截止日期作业会在最近一次同步所在周推荐。没有课表时，只根据明确的截止日期推荐。单独订阅日历无法提供作业状态。全部任务仍可在 **Tasks** 查看，未选作业的截止提醒也会保留。同一账号重新同步时会保留已选作业所属的周。
+- 点作业查看 Canvas 返回的提交状态。缺少数据时显示 **Unknown**。已完成的作业在 **Tasks → Done**。点 **Save estimate & priority** 可给同步作业设定本地预计用时和优先级，再回 **This week** 生成学习计划。勾选完成不会替你向学校提交作业。
 - 公开版使用学校授权或日历订阅。不要向同学索取个人 Token。作者自测入口默认关闭，仅供开发者本人在本机测试，详见[安全说明](SECURITY.md#quercus-developer-testing)。
 
 ## Mac 上恢复作者本人的 Quercus 开发测试连接
@@ -133,8 +137,8 @@ sh start.sh
 ## 在日历上看老师的通知
 
 1. 先保存本学期课表，核对开学日期、班号和单双周。连接有相应权限的 Quercus API 后，点 **Settings → Quercus / Canvas → Sync now**，稍等后台检查。仅用 `.ics` 订阅无法获取公告和课程正文。
-2. 点 **Weekly calendar → Course updates**，或在 **Week / Agenda** 里点有标记的课。**Change** 表示可能停课或改期，**Topic** 是授课内容，**Prepare** 是课前准备。普通公告按发布日期显示。只有日期、无法对应具体课节的标记会出现在 **Notes** 行。
-3. **All** 可查看其他周，**Check** 集中显示需要核实的内容。点 **Open original on Canvas** 核对老师原文和班号。点 **Add to weekly to-do** 可修改标题后加入本地待办。标记不会自动删课、改学习计划或更改导出的日历。变动邮件需单独开启。
+2. 点 **This week → Course updates**，或在 **Week / Agenda** 里点有标记的课。**Change** 表示可能停课或改期，**Topic** 是授课内容，**Prepare** 是课前准备。普通公告按发布日期显示。只有日期、无法对应具体课节的标记会出现在 **Notes** 行。
+3. **All** 可查看其他周，**Check** 集中显示需要核实的内容。点 **Open original on Canvas** 核对老师原文和班号。可修改建议标题后将任务加入该周。标记不会自动删课、改学习计划或更改导出的日历。变动邮件需单独开启。
 4. 用 **Hide note** 隐藏单条标记。在设置的 **Course updates** 下可恢复、查看读取失败的栏目，或单独关闭标记。重新保存课表或修改时区后会清除缓存及隐藏记录，重新匹配。
 
 默认每轮同步检查近 28 天的可见公告，约每 15 分钟检查一次 Modules 及其条目标题和 Pages 正文。权限、限流、休眠及网络会影响刷新。显示 **Saved** 时为旧记录，暂不附到课节。每门课的每类来源最多检查 350 份内容、保留 120 条标记。长文和复杂表格可能只识别一部分。
@@ -187,7 +191,7 @@ sh start.sh
 2. 登录后点 **Manage sources**，选最近 1、7 或 30 天，默认 7 天。填写教师或助教的完整发件地址、课程和适用班次，点 **Confirm sources**。首次确认前不会读取信箱。需要招聘、科研或奖学金通知时，单独开启 **Include Opportunities**，指定来源，可用逗号分隔关键词。机会不会写入上课日历或自动申请。
 3. 确认 **Last successful sync** 时间已更新。应用运行、电脑唤醒时大约每 5 分钟检查一次。可手动 **Sync now** 或 **Pause**。暂停会保留到下次启动，点 **Resume** 后继续。第一次登录被学校限制时，联系管理员或改用粘贴。
 4. 点对应的课次标记，或在通知区进入 **Review**，按课程、类型、日期和状态筛选。核对原值、修改内容和短证据。原始邮件可用时点 **Open in Outlook**。标记不会改写课表。含糊的建议先 **Edit & confirm**。与 Quercus 时间冲突时选择保留学校截止时间或采用本地值。确认后只影响本机。
-5. 在 **Study plan → Study suggestions** 点 **Add to this week**。任务会出现在当前浏览周的 **My tasks** 和 **Focus timer**。跨周选择保留真实截止时间。点 × 只取消该周的选择，任务和计时历史仍在。忽略、恢复和撤销确认可在 **Review** 的详情中完成。
+5. 在 **This week → Study suggestions** 点 **Add to this week**。任务会加入当前浏览周的 **My tasks**。按校园时区计算，本周已选且未完成的任务会出现在 **Today → Focus timer**。跨周选择保留真实截止时间。点 × 只取消该周的选择，任务和计时历史仍在。忽略、恢复和撤销确认可在 **Review** 的详情中完成。
 
 ### 发行方一次性配置
 
@@ -225,14 +229,14 @@ sh start.sh
 
 1. 在 [Google Cloud](https://console.cloud.google.com/auth/clients) 选择自己的项目，按页面提示设置受众，测试模式下添加自己的邮箱。要让 Gmail API 发信，还需在同一项目中[启用 Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com)。
 2. 选择 **Create client → Desktop app**，命名 Nortivation，下载 JSON 文件并保存在项目文件夹外。桌面客户端免填回调地址。
-3. 只登录就点 **Sign in → Google sign-in**。需要邮件提醒就点 **Settings → Study reminders → Set up Gmail**，Mac 上是 **Google setup**。选择或拖入 JSON 文件后，网站会直接跳转到对应的 Google 授权页面。两种用途独立，只有邮件提醒才会请求发信权限。测试授权到期后可重新连接。
+3. 只登录就点 **Settings → Sign in → Google sign-in**。需要邮件提醒就点 **Settings → Study reminders → Set up Gmail**，Mac 上是 **Google setup**。选择或拖入 JSON 文件后，网站会直接跳转到对应的 Google 授权页面。两种用途独立，只有邮件提醒才会请求发信权限。测试授权到期后可重新连接。
 4. 以前配置的 Web 客户端及本地 `.env` 仍然可用，回调地址见英文 README。如需更换导入文件，先断开 Gmail，再点 **Settings → Google settings → Forget imported Google file**。撤销 Google 账号授权需在 Google 侧操作。
 
 Mac 用户可选登录后自启。先把项目放在 `~/Projects/Nortivation` 等稳定位置，运行一次 `sh start.sh` 确认成功，然后按 Control+C 停止。运行 `python3 mac_background.py install` 安装当前用户的后台服务。卸载使用 `python3 mac_background.py remove`。移动文件或切回手动启动前先卸载。不要同时运行两个服务。
 
 ## 第一次使用 AI planner
 
-打开顶部的 **AI planner**，先看今天可以做哪件事。你可以查看任务、开始计时、试算成绩和安排复习。这些功能在本地运行，免登录。
+从 **Tasks** 或 **This week → Study plan** 打开 **AI planner**，先看今天可以做哪件事。你可以查看任务、开始计时、试算成绩和安排复习。这些功能在本地运行，免登录。
 
 1. 需要 AI 时，点 **Connect ChatGPT → Continue with ChatGPT**，在 OpenAI 页面确认授权。是否可用取决于账号、工作区和开放范围。直接授权无需另装 Codex 或填写 API Key，会使用你的套餐额度或允许使用的点数。点 **Manage usage** 查看用量。Nortivation 不能读取你的 ChatGPT 历史对话。
 2. **Ask about my week** 可询问今天先做什么。默认勾选本周信息，最多包含 20 个任务名、截止日期和忙碌时间。发送前查看预览，可取消勾选。追问时会带上当前标签页的最近三轮对话，点 **Clear chat** 清除。学习偏好可单独勾选。
