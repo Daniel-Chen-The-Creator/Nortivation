@@ -226,6 +226,8 @@ def freeze():
                 "app.js",
                 "styles.css",
                 "today.css",
+                "floating.js",
+                "floating.css",
                 "icons.js",
                 "brief.js",
                 "brief.css",

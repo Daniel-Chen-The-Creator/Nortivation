@@ -1,3 +1,4 @@
+import { createFloating } from "./floating.js";
 import { createOutlook } from "./outlook.js";
 import { createCoach } from "./coach.js";
 import { createAssistant } from "./brief.js";
@@ -167,6 +168,19 @@ const assistant = createAssistant({
   state: () => s,
   toast,
 });
+const floating = createFloating({
+  api,
+  refresh,
+  state: () => s,
+  week: () => monday(today),
+  selection: () => chosen,
+  command: changeTimer,
+  home: showTimer,
+  toast,
+  tick,
+  icon,
+  duration,
+});
 let refreshStarted = 0;
 let refreshApplied = 0;
 async function refresh(force = true) {
@@ -182,6 +196,7 @@ async function refresh(force = true) {
     mailChanged ||
     !live ||
     data.revision !== live.revision ||
+    data.floating?.generation !== live.floating?.generation ||
     data.software?.status !== live.software?.status ||
     data.syncing !== live.syncing ||
     data.courseUpdates?.scanning !== live.courseUpdates?.scanning;
@@ -228,6 +243,8 @@ async function refresh(force = true) {
   clock();
   if (prev && prev.slice(0, 10) !== today && selected === prev.slice(0, 10))
     selected = today;
+  if (s.floating) chosen = s.focus.active?.task ?? s.floating.selected;
+  floating.sync();
   if (force || changed || schoolChanged || prev !== now) {
     if (document.activeElement?.id !== "search" || force) render();
     notify();
@@ -751,6 +768,7 @@ function focusPicker() {
     dialog.close();
     focusPanel();
     $("#focusTask").focus({ preventScroll: true });
+    floating.select(id).catch((err) => toast(err.message));
   };
   input.oninput = draw;
   picker.onkeydown = (e) => {
@@ -771,6 +789,7 @@ function focusPicker() {
   input.focus();
 }
 function showTimer() {
+  if (dialog.open) dialog.close();
   view = "home";
   render();
   $("#timer").scrollIntoView({ block: "nearest" });
@@ -800,14 +819,17 @@ function focusPanel() {
       ${current.map((t) => `<option value="${esc(t.id)}" ${t.id === chosen ? "selected" : ""}>${esc(t.title)} · ${esc(t.course)}</option>`).join("")}</select></div>`;
   $("#timer").className = "card" + (running ? " running" : "");
   $("#timer").innerHTML =
-    `<div class="scene"></div><div class="row between"><h2 class="row">${icon("timer")}Focus timer</h2>${button("history", "clock", "History", "historyBtn")}</div>
+    `<div class="scene"></div><div class="row between"><h2 class="row">${icon("timer")}Focus timer</h2><div class="row">${button("history", "clock", "History", "historyBtn")}${s.floating?.prefs.enabled ? button("openFloating", "floating", "", "historyBtn floatToggle", "", "Open floating timer") : ""}</div></div>
     <div class="watch"><span id="digits" role="timer">00:00:00</span><span class="status">${running ? "Running · continues when you close the tab" : a ? "Paused" : current.length ? "Pick a task for " + esc(spanText(monday(selected))) : "Start now or add a task to this week"}</span></div>
     <div class="focusActions">${controls}${a ? button(running ? "pause" : "resume", running ? "pause" : "play", running ? "Pause" : "Resume", "primary") + button("finish", "check", "Finish", "outline") : button("start", "play", "Start", "primary")}</div>
     <div class="focusFooter"><span id="taskTime"></span><span>Total <b id="totalTime"></b></span></div>`;
   tick();
 }
 function tick() {
-  if (!s || (!$("#digits") && !$("#weekTime") && !$("#results"))) return;
+  if (!s) return;
+  const elapsed = floating.elapsed();
+  floating.clock(elapsed);
+  if (!$("#digits") && !$("#weekTime") && !$("#results")) return;
   const a = s.focus.active,
     stamp = Date.now();
   let session = 0,
@@ -827,7 +849,16 @@ function tick() {
     );
   }
   s.focus.history.forEach((i) => sum(i, i.duration));
-  if (a?.since != null) sum(a, Math.max(0, stamp - a.since));
+  if (a?.since != null)
+    sum(
+      a,
+      Math.max(
+        0,
+        s.floating
+          ? elapsed - s.floating.accumulatedElapsedMs
+          : stamp - a.since,
+      ),
+    );
   const set = (node, value) => {
     if (node && node.textContent !== value) node.textContent = value;
   };
@@ -864,8 +895,10 @@ async function changeTimer(action, payload = {}) {
   if (writingTimer) return;
   writingTimer = true;
   try {
+    if (action === "start") floating.beforeStart();
     await api("focus/" + action, { version: s.focus.version, ...payload });
     if (action === "start") chosen = payload.task;
+    floating.changed(action === "start");
   } finally {
     writingTimer = false;
     await refresh();
@@ -2223,6 +2256,7 @@ function settings(showSchool = false) {
     "Settings",
     `<div class="settings">${first ? schoolStatus() : ""}<label>Campus time zone<select id="zone">${zones.map((z) => `<option ${z === s.zone ? "selected" : ""}>${z}</option>`).join("")}</select></label>
  <div class="row wrap">${button("account", "", s.identity ? uiText("My account", "我的账户") : uiText("Sign in", "登录"), "outline")}</div>
+ ${floating.settings()}
  ${assistant.updateSummary(s.software)}
  ${reminderSettings()}
  ${first ? "" : schoolStatus()}
@@ -2741,6 +2775,8 @@ async function act(b) {
         : "Removed from this week. The task is still in Tasks.",
     );
   }
+  if (a === "showTimer") return showTimer();
+  if (a === "openFloating") return floating.open();
   if (a === "history") return studyHistory();
   if (a === "editTime") return editTime(id);
   if (a === "deleteTime") {
@@ -3002,10 +3038,16 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", async (e) => {
   const el = e.target;
   try {
+    if (el.dataset.floatingSetting) {
+      el.disabled = true;
+      await floating.save(el.dataset.floatingSetting, el.checked);
+      return;
+    }
     if (el.id === "focusTask") {
       chosen = el.value;
       el.title = el.selectedOptions[0].textContent;
       tick();
+      await floating.select(chosen);
       return;
     }
     if (el.id === "planDate") {
@@ -3203,7 +3245,6 @@ dialog.addEventListener("close", () => {
   mail.cleanup();
   document.body.append($("#toast"));
 });
-setInterval(tick, 250);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refresh(false).catch(() => {});
 });

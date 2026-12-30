@@ -1,4 +1,8 @@
 const paths = {
+  floating:
+    "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M11 11h7v6h-7zM6 7l3 3M9 7v3H6",
+  compact: "M4 5h16v14H4zM8 15h8",
+  expand: "M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5",
   home: "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0",
   pin: "M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   folder:

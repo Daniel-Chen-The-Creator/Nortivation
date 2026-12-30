@@ -9,7 +9,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-VERSION = "0.17.0"
+VERSION = "0.17.1"
 HOST, PORT = "127.0.0.1", 8765
 URL = f"http://{HOST}:{PORT}"
 
@@ -73,6 +73,7 @@ def serve(sock, probe):
     import uvicorn
 
     from nortivation import connections as conn
+    from nortivation import floating
     from nortivation.app import app
     from nortivation.store import db
 
@@ -130,6 +131,7 @@ def serve(sock, probe):
         else:
             controller(worker, probe)
     finally:
+        floating.shutdown()
         server.should_exit = True
         worker.join(15)
 
@@ -138,7 +140,8 @@ def controller(worker, probe):
     import tkinter as tk
     from tkinter import ttk
 
-    from nortivation import mail_picker, releases
+    from desktop.floating_window import FloatingTimer
+    from nortivation import floating, mail_picker, releases, store
 
     root = tk.Tk()
     root.title("Nortivation")
@@ -196,6 +199,9 @@ def controller(worker, probe):
         if not probe:
             webbrowser.open(URL)
 
+    timer = FloatingTimer(root, floating, store.HOME, open_planner)
+    floating.enable_native()
+
     controls = tk.Frame(body, bg="#f6f8fc")
     controls.pack(fill="x")
     ttk.Button(
@@ -204,6 +210,7 @@ def controller(worker, probe):
 
     def quit_planner():
         if releases.public()["status"] not in ("downloading", "installing"):
+            timer.close()
             root.destroy()
         else:
             root.title("Nortivation · Please wait for the update")
@@ -221,8 +228,10 @@ def controller(worker, probe):
             or not worker.is_alive()
             or (probe and (probe / "stop").exists())
         ):
+            timer.close()
             root.destroy()
         else:
+            timer.poll()
             if not probe:
                 mail_picker.poll(root)
             root.after(200, poll)

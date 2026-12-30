@@ -181,7 +181,7 @@ export function createCoach({
     root.innerHTML = `<h2>${task ? esc(task.title) : "Choose a task for this week"}</h2>
  <p>${task ? `${esc(task.course)} · ${estimate.minutes ? displayMinutes(estimate.minutes) + " left" : "Estimate reached"} · ${esc(estimate.basis)}` : "Open the calendar and select a suggestion or add your own goal."}</p>
  ${r.gap ? `<p class="row">${icon("clock")} Open at ${r.gap.start} for ${r.gap.minutes} min</p>` : ""}
- <div class="row wrap">${task ? (s.focus.active ? b("jump", "Go to timer", "primary", "timer") : b("focus", "Start timer", "primary", "play", task.id)) + button("task", "tasks", "View task", "outline", task.id) : b("jump", "Pick a task", "primary", "tasks")}${b("askToday", "Ask about today", "soft", "plan")}</div>
+ <div class="row wrap">${task ? (s.focus.active ? button("showTimer", "timer", "Go to timer", "primary") : b("focus", "Start timer", "primary", "play", task.id)) + button("task", "tasks", "View task", "outline", task.id) : b("jump", "Pick a task", "primary", "tasks")}${b("askToday", "Ask about today", "soft", "plan")}</div>
  ${r.missing ? `<p class="coachWarning">${displayMinutes(r.missing)} still need a slot before deadlines. ${b("jump", "Review plan", "text")}</p>` : ""}
  ${
    r.picks.length > 1
