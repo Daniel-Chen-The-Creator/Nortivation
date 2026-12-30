@@ -6,6 +6,8 @@ A personal, local-first student planner for Canadian campuses. Import a weekly A
 
 Nortivation runs on one trusted computer with one student profile and one active term. It includes an English web interface, week and agenda views, a deadline strip, local checklists, a task stopwatch with editable study history, calendar export and optional study planning. No hosted backend, analytics, account or JavaScript build step is required for the core planner.
 
+**v0.17.1 test branch** · Use **Today → Focus timer → Open floating timer** beside History. Start, pause or finish from either window. Closing the window keeps the timer running. The [illustrated guide](docs/floating-timer.md) covers desktop, browser and compact modes. [Linux test package](docs/linux.md) · [Changes](CHANGELOG.md). The release links below point to the latest public build.
+
 ## Install the desktop app
 
 Python and the runtime libraries are included. No Terminal, Git or VS Code is required to run the installed app. Choose one file from [Releases](https://github.com/Daniel-Chen-The-Creator/Nortivation/releases/latest).

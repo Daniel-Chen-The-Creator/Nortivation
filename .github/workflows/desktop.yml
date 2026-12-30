@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  VERSION: '0.17.0'
+  VERSION: '0.17.1'
   PYTHONUTF8: '1'
 
 jobs:
@@ -75,6 +75,8 @@ jobs:
             choco install innosetup --no-progress -y
             if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
           }
+      - name: Exercise the native floating timer on a temporary profile
+        run: python -m checks.native_floating
       - name: Build native installer
         run: python desktop/build.py
       - name: Install, start without Python on PATH, test, restart and clean up
@@ -123,6 +125,12 @@ jobs:
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Floating Focus Timer
+
+          Open the floating timer from Today. The desktop window stays available while you work in another app. Pause, resume or finish the same session from either window. Close just the window to keep studying. Reset discards only the current unsaved interval. Change options in Settings → Floating Timer.
+
+          从 Today 右上角的悬浮按钮打开专注小窗。主计时器与小窗共用一段记录。关闭小窗不会停止计时，重置会保留已保存的历史。
+
           Your daily workspace
 
           - Today brings the next class, course changes, due dates and focus timer together. Backgrounds follow your campus seasons automatically.

@@ -1,0 +1,275 @@
+/* Loaded by both the planner and the independent Document PiP window. */
+@font-face {
+  font-family: Inter;
+  src: url("/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+html.focusPip,
+html.focusPip body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: #0c2038;
+  min-width: 0;
+  color-scheme: dark;
+}
+.floatToggle {
+  width: 34px;
+  padding: 0;
+}
+.floatToggle:hover {
+  background: #224563;
+}
+.floatOptions {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+.settings .floatOptions label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: inherit;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.settings .floatOptions input {
+  accent-color: var(--purple);
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  flex: none;
+  padding: 0;
+}
+.floatOptions label:has(input:disabled) {
+  color: var(--muted);
+  cursor: default;
+}
+.floatingTimer,
+.floatingTimer * {
+  box-sizing: border-box;
+}
+.floatingTimer {
+  --aqua: #93f2db;
+  --pale: #c1ddfa;
+  --panel: #102943;
+  --hover: #274660;
+  font:
+    13px/1.22 Inter,
+    -apple-system,
+    system-ui,
+    sans-serif;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3px;
+  background: var(--panel);
+  color: white;
+  position: relative;
+  padding: 9px 13px 12px;
+  border-radius: 15px;
+  min-height: 152px;
+  overflow: hidden;
+  user-select: none;
+  box-shadow: 0 5px 20px #03172936;
+}
+.focusPip .floatingTimer {
+  min-height: 100%;
+  height: auto;
+}
+.floatingTimer.inPageTimer {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  width: min(280px, calc(100vw - 16px));
+  z-index: 50;
+  cursor: move;
+  touch-action: none;
+}
+.floatingTimer button {
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font:
+    600 12px/1.15 Inter,
+    -apple-system,
+    system-ui,
+    sans-serif;
+  height: 30px;
+  min-width: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--pale);
+  transition:
+    background 0.12s,
+    transform 0.12s;
+}
+.floatingTimer button:disabled {
+  cursor: default;
+  color: #8da5bb;
+}
+.floatingTimer button:hover:not(:disabled) {
+  background: var(--hover);
+  color: white;
+  filter: none;
+}
+.floatingTimer button:focus-visible {
+  outline: 2px solid var(--aqua);
+  outline-offset: 1px;
+}
+.floatingTimer button:active:not(:disabled) {
+  transform: scale(0.96);
+  background: #385e77;
+}
+.floatHead,
+.floatTime,
+.floatControls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.floatHead b {
+  font-size: 13px;
+  letter-spacing: -0.23px;
+  font-weight: 650;
+  flex: 1;
+  margin-left: 3px;
+  white-space: nowrap;
+}
+.floatHead button,
+.floatTime button {
+  height: 26px;
+  width: 26px;
+}
+.floatHead svg,
+.floatTime svg {
+  width: 16px;
+  height: 16px;
+}
+.floatLabel {
+  color: var(--pale);
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 18px;
+  font-size: 12px;
+}
+.floatTime {
+  justify-content: center;
+}
+.floatTime span {
+  font-size: clamp(28px, 14vw, 40px);
+  font-weight: 640;
+  letter-spacing: -1.3px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.floatControls {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 6px;
+}
+.floatControls button {
+  background: #1f3c58;
+  color: #dfedfb;
+}
+.floatControls [data-timer="main"]:enabled {
+  background: var(--aqua);
+  color: #0c3041;
+}
+.floatControls [data-timer="main"]:enabled:hover {
+  background: #b7ffeb;
+  color: #0c3041;
+}
+.floatTime button,
+.floatingTimer.isCompact .floatHead,
+.floatingTimer.isCompact .floatLabel,
+.isCompact [data-timer="finish"] {
+  display: none;
+}
+.floatingTimer.isCompact {
+  padding: 8px 11px 10px;
+  gap: 5px;
+  min-height: 90px;
+}
+.focusPip .floatingTimer.isCompact {
+  min-height: 100%;
+}
+.inPageTimer.isCompact {
+  width: min(220px, calc(100vw - 16px));
+}
+.isCompact .floatControls {
+  grid-template-columns: 1.2fr 1fr;
+}
+.isCompact .floatTime span {
+  font-size: 30px;
+  flex: 1;
+  text-align: center;
+}
+.isCompact .floatTime button {
+  display: flex;
+}
+.floatLimit {
+  color: var(--pale);
+  font-size: 10px;
+  line-height: 1.35;
+  text-align: center;
+  padding-top: 3px;
+}
+.floatError:empty {
+  display: none;
+}
+.floatError {
+  color: #ffd19a;
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 259px) {
+  .floatHead {
+    gap: 1px;
+  }
+  .floatingTimer {
+    padding-inline: 8px;
+  }
+  .floatHead img {
+    display: none;
+  }
+  .floatControls button {
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .floatingTimer button {
+    transition: none;
+  }
+}
+
+.courseTime {
+  padding: 12px 14px;
+  background: #f4f8fc;
+  border-radius: 10px;
+  font-size: 13px;
+  margin: 10px 0;
+}
+.courseTime summary {
+  cursor: pointer;
+  color: var(--purple);
+  font-weight: 600;
+}
+.courseTime .row {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.courseTime b {
+  font-variant-numeric: tabular-nums;
+}

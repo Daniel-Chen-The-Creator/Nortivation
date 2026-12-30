@@ -1,0 +1,48 @@
+name: Linux AppImage test
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    name: Build and test · Linux x86-64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+      PYTHON_DOTENV_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install desktop build dependencies
+        run: python -m pip install --disable-pip-version-check -r desktop/requirements.txt
+      - name: Exercise the native floating timer on a virtual display
+        shell: bash
+        run: |
+          set -euo pipefail
+          xvfb-run -a python -m checks.native_floating | tee "$RUNNER_TEMP/native.log"
+          grep -q '^PASS open/drag/close/reopen' "$RUNNER_TEMP/native.log"
+      - name: Build with the verified AppImage tools
+        run: python desktop/linux_appimage.py
+      - name: Verify checksum and run the complete AppImage smoke test without FUSE
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum --check Nortivation-v*-Linux-x86_64.AppImage.sha256)
+          xvfb-run -a python desktop/check.py --appimage release/Nortivation-v*-Linux-x86_64.AppImage
+      - uses: actions/upload-artifact@v6
+        with:
+          name: test-linux-x86_64
+          path: |
+            release/Nortivation-v*-Linux-x86_64.AppImage
+            release/Nortivation-v*-Linux-x86_64.AppImage.sha256
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

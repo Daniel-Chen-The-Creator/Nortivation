@@ -1,3 +1,4 @@
+import { createFloating } from "./floating.js";
 import { createOutlook } from "./outlook.js";
 import { createCoach } from "./coach.js";
 import { createAssistant } from "./brief.js";
@@ -167,6 +168,19 @@ const assistant = createAssistant({
   state: () => s,
   toast,
 });
+const floating = createFloating({
+  api,
+  refresh,
+  state: () => s,
+  week: () => monday(today),
+  selection: () => chosen,
+  command: changeTimer,
+  home: showTimer,
+  toast,
+  tick,
+  icon,
+  duration,
+});
 let refreshStarted = 0;
 let refreshApplied = 0;
 async function refresh(force = true) {
@@ -182,6 +196,7 @@ async function refresh(force = true) {
     mailChanged ||
     !live ||
     data.revision !== live.revision ||
+    data.floating?.generation !== live.floating?.generation ||
     data.software?.status !== live.software?.status ||
     data.syncing !== live.syncing ||
     data.courseUpdates?.scanning !== live.courseUpdates?.scanning;
@@ -228,6 +243,8 @@ async function refresh(force = true) {
   clock();
   if (prev && prev.slice(0, 10) !== today && selected === prev.slice(0, 10))
     selected = today;
+  if (s.floating) chosen = s.focus.active?.task ?? s.floating.selected;
+  floating.sync();
   if (force || changed || schoolChanged || prev !== now) {
     if (document.activeElement?.id !== "search" || force) render();
     notify();
@@ -451,7 +468,11 @@ function unscheduled(w, items) {
   const record = (task, ms) => spent.set(task, (spent.get(task) || 0) + ms);
   for (const i of s.focus.history) record(i.task, i.duration);
   const a = s.focus.active;
-  if (a?.since != null) record(a.task, Math.max(0, Date.now() - a.since));
+  if (a?.since != null)
+    record(
+      a.task,
+      Math.max(0, floating.elapsed() - s.floating.accumulatedElapsedMs),
+    );
   const result = [];
   for (const t of weekTasks(w)) {
     if (t.done || (t.block && !t.estimatedHours)) continue;
@@ -751,6 +772,7 @@ function focusPicker() {
     dialog.close();
     focusPanel();
     $("#focusTask").focus({ preventScroll: true });
+    floating.select(id).catch((err) => toast(err.message));
   };
   input.oninput = draw;
   picker.onkeydown = (e) => {
@@ -771,6 +793,7 @@ function focusPicker() {
   input.focus();
 }
 function showTimer() {
+  if (dialog.open) dialog.close();
   view = "home";
   render();
   $("#timer").scrollIntoView({ block: "nearest" });
@@ -800,38 +823,57 @@ function focusPanel() {
       ${current.map((t) => `<option value="${esc(t.id)}" ${t.id === chosen ? "selected" : ""}>${esc(t.title)} · ${esc(t.course)}</option>`).join("")}</select></div>`;
   $("#timer").className = "card" + (running ? " running" : "");
   $("#timer").innerHTML =
-    `<div class="scene"></div><div class="row between"><h2 class="row">${icon("timer")}Focus timer</h2>${button("history", "clock", "History", "historyBtn")}</div>
+    `<div class="scene"></div><div class="row between"><h2 class="row">${icon("timer")}Focus timer</h2><div class="row">${button("history", "clock", "History", "historyBtn")}${s.floating?.prefs.enabled ? button("openFloating", "floating", "", "historyBtn floatToggle", "", "Open floating timer") : ""}</div></div>
     <div class="watch"><span id="digits" role="timer">00:00:00</span><span class="status">${running ? "Running · continues when you close the tab" : a ? "Paused" : current.length ? "Pick a task for " + esc(spanText(monday(selected))) : "Start now or add a task to this week"}</span></div>
     <div class="focusActions">${controls}${a ? button(running ? "pause" : "resume", running ? "pause" : "play", running ? "Pause" : "Resume", "primary") + button("finish", "check", "Finish", "outline") : button("start", "play", "Start", "primary")}</div>
     <div class="focusFooter"><span id="taskTime"></span><span>Total <b id="totalTime"></b></span></div>`;
   tick();
 }
-function tick() {
-  if (!s || (!$("#digits") && !$("#weekTime") && !$("#results"))) return;
-  const a = s.focus.active,
-    stamp = Date.now();
-  let session = 0,
-    total = 0,
-    week = 0,
-    picked = 0;
-  const amounts = new Map();
+// Cache saved intervals until a transaction or a change of week invalidates them.
+// Animation ticks touch only the active interval and visible counters.
+let savedTime;
+function totals() {
   const range = weekBounds(monday(selected));
-  function sum(i, ms) {
-    total += ms;
-    if (a && i.session === a.session) session += ms;
-    if (i.task === chosen) picked += ms;
-    amounts.set(i.task, (amounts.get(i.task) || 0) + ms);
-    week += Math.max(
-      0,
-      Math.min(i.since + ms, range[1]) - Math.max(i.since, range[0]),
-    );
+  if (savedTime?.range === range && savedTime.history === s.focus.history)
+    return savedTime;
+  let total = 0,
+    week = 0;
+  const amounts = new Map();
+  for (const i of s.focus.history) {
+    total += i.duration;
+    amounts.set(i.task, (amounts.get(i.task) || 0) + i.duration);
+    week += overlap(i.since, i.duration, range);
   }
-  s.focus.history.forEach((i) => sum(i, i.duration));
-  if (a?.since != null) sum(a, Math.max(0, stamp - a.since));
+  savedTime = { history: s.focus.history, range, total, week, amounts };
+  return savedTime;
+}
+function overlap(start, ms, range) {
+  return Math.max(
+    0,
+    Math.min(start + ms, range[1]) - Math.max(start, range[0]),
+  );
+}
+function tick() {
+  if (!s) return;
+  const elapsed = floating.elapsed();
+  floating.clock(elapsed);
+  if (!$("#digits") && !$("#weekTime") && !$("#results")) return;
+  const a = s.focus.active,
+    stats = totals();
+  const current =
+    a?.since == null
+      ? 0
+      : Math.max(0, elapsed - s.floating.accumulatedElapsedMs);
+  const total = stats.total + current;
+  const week =
+    stats.week + (current ? overlap(a.since, current, stats.range) : 0);
+  const spent = (id) =>
+    (stats.amounts.get(id) || 0) + (a?.task === id ? current : 0);
+  const picked = spent(chosen);
   const set = (node, value) => {
     if (node && node.textContent !== value) node.textContent = value;
   };
-  set($("#digits"), duration(session));
+  set($("#digits"), duration(elapsed));
   set($("#weekTime"), duration(week));
   set($("#totalTime"), duration(total));
   const targetHours = s.tasks[chosen]?.estimatedHours;
@@ -842,7 +884,7 @@ function tick() {
       (targetHours ? " / " + targetHours + "h" : ""),
   );
   $$("[data-spent]").forEach((el) =>
-    set(el, duration(amounts.get(el.dataset.spent) || 0)),
+    set(el, duration(spent(el.dataset.spent))),
   );
 }
 let bounds;
@@ -864,17 +906,39 @@ async function changeTimer(action, payload = {}) {
   if (writingTimer) return;
   writingTimer = true;
   try {
+    if (action === "start") floating.beforeStart();
     await api("focus/" + action, { version: s.focus.version, ...payload });
     if (action === "start") chosen = payload.task;
+    floating.changed(action === "start");
   } finally {
     writingTimer = false;
     await refresh();
   }
 }
+function savedByCourse() {
+  if (!s.focus.history.length) return "";
+  const courses = new Map();
+  for (const row of s.focus.history) {
+    const course =
+      row.course ||
+      s.tasks[row.task]?.course ||
+      (row.task ? "Other tasks" : "General study");
+    courses.set(course, (courses.get(course) || 0) + row.duration);
+  }
+  return `<details class="courseTime"><summary>Time studied by course · saved intervals</summary>
+    ${Array.from(courses)
+      .sort((a, b) => b[1] - a[1])
+      .map(
+        ([name, ms]) =>
+          `<div class="row between"><span>${esc(name)}</span><b>${duration(ms)}</b></div>`,
+      )
+      .join("")}
+  </details>`;
+}
 function studyHistory() {
   modal(
     "Study history",
-    `<p>Each pause or finish saves one interval. Times are shown in ${esc(s.zone)}.</p>${s.focus.history.map((i) => `<div class="logRow"><div><b>${esc(taskName(i))}</b><small>${local(i.since / 1000).replace("T", " · ")}</small></div><b>${duration(i.duration)}</b>${button("editTime", "edit", "", "square", i.id, "Edit duration")}${button("deleteTime", "trash", "", "square", i.id, "Delete interval")}</div>`).join("") || '<p class="muted">No saved intervals yet.</p>'}`,
+    `<p>Each pause or finish saves one interval. Times are shown in ${esc(s.zone)}.</p>${savedByCourse()}${s.focus.history.map((i) => `<div class="logRow"><div><b>${esc(taskName(i))}</b><small>${local(i.since / 1000).replace("T", " · ")}</small></div><b>${duration(i.duration)}</b>${button("editTime", "edit", "", "square", i.id, "Edit duration")}${button("deleteTime", "trash", "", "square", i.id, "Delete interval")}</div>`).join("") || '<p class="muted">No saved intervals yet.</p>'}`,
   );
 }
 function editTime(id) {
@@ -2018,7 +2082,7 @@ function schoolStatus() {
   const status =
     (changingSchoolSync === "resume" && "Syncing…") ||
     (changingSchoolSync === "pause" && "Pausing…") ||
-    (s.syncing && "Syncing…") ||
+    (!blocked && s.syncing && "Syncing…") ||
     (!blocked &&
       waiting &&
       (!failure || d?.status === "Rechecking") &&
@@ -2088,7 +2152,7 @@ function schoolStatus() {
       ? ""
       : hint || s.error;
   const activity =
-    changingSchoolSync === "resume" || s.syncing
+    changingSchoolSync === "resume" || (!blocked && s.syncing)
       ? schoolText("Syncing…", "同步中…")
       : blocked
         ? schoolText(
@@ -2223,6 +2287,7 @@ function settings(showSchool = false) {
     "Settings",
     `<div class="settings">${first ? schoolStatus() : ""}<label>Campus time zone<select id="zone">${zones.map((z) => `<option ${z === s.zone ? "selected" : ""}>${z}</option>`).join("")}</select></label>
  <div class="row wrap">${button("account", "", s.identity ? uiText("My account", "我的账户") : uiText("Sign in", "登录"), "outline")}</div>
+ ${floating.settings()}
  ${assistant.updateSummary(s.software)}
  ${reminderSettings()}
  ${first ? "" : schoolStatus()}
@@ -2741,6 +2806,8 @@ async function act(b) {
         : "Removed from this week. The task is still in Tasks.",
     );
   }
+  if (a === "showTimer") return showTimer();
+  if (a === "openFloating") return floating.open();
   if (a === "history") return studyHistory();
   if (a === "editTime") return editTime(id);
   if (a === "deleteTime") {
@@ -3002,10 +3069,16 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", async (e) => {
   const el = e.target;
   try {
+    if (el.dataset.floatingSetting) {
+      el.disabled = true;
+      await floating.save(el.dataset.floatingSetting, el.checked);
+      return;
+    }
     if (el.id === "focusTask") {
       chosen = el.value;
       el.title = el.selectedOptions[0].textContent;
       tick();
+      await floating.select(chosen);
       return;
     }
     if (el.id === "planDate") {
@@ -3203,7 +3276,6 @@ dialog.addEventListener("close", () => {
   mail.cleanup();
   document.body.append($("#toast"));
 });
-setInterval(tick, 250);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refresh(false).catch(() => {});
 });

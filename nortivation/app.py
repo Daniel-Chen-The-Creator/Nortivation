@@ -15,7 +15,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import Field
+from pydantic import Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 
 from . import (
@@ -24,6 +24,7 @@ from . import (
     calendar_link,
     chatgpt,
     coach,
+    floating,
     flow_assist,
     insights,
     mail_digest,
@@ -376,7 +377,7 @@ def state():
         developer = developer_state(s)
         if developer and developer["status"] == "Rechecking" and s["error"]:
             public["error"] = "Waiting for a fresh Quercus sync. Saved tasks kept."
-        return dict(
+        result = dict(
             **public,
             taskWeeks={k: planner.task_weeks(t, zone) for k, t in s["tasks"].items()},
             courses=course_options(s),
@@ -412,6 +413,7 @@ def state():
             coach=coach.snapshot(s),
             syncing=sync_lock.locked(),
         )
+    return dict(result, revision=s["revision"], floating=floating.public(s.floating))
 
 
 @app.post("/api/preview/{kind}")
@@ -496,61 +498,109 @@ class FocusChange(Model):
 
 @app.post("/api/focus/{action}")
 def focus_change(
-    action: Literal["start", "pause", "resume", "finish", "edit", "delete"],
+    action: Literal["start", "pause", "resume", "reset", "finish", "edit", "delete"],
     change: FocusChange,
 ):
     with db() as s:
-        clock = s["focus"]
-        current = clock["active"]
-        if change.version != clock["version"]:
-            raise HTTPException(
-                409, "Timer changed in another tab. Check the updated timer."
-            )
-        if action == "start":
-            if current:
-                raise HTTPException(409, "Finish the current session first.")
-            task = s["tasks"].get(change.task)
-            if change.task and (not task or task["done"]):
-                raise HTTPException(409, "Pick an open task.")
-            if (
-                task
-                and change.week
-                and planner.monday(change.week).isoformat()
-                not in planner.task_weeks(task, ZoneInfo(s["zone"]))
-            ):
-                raise HTTPException(
-                    409, "This task has left the week. Pick another task."
-                )
-            clock["active"] = dict(
-                session=secrets.token_hex(12),
-                task=change.task,
-                title=task["title"] if task else "General study",
-                since=milliseconds(),
-            )
-            if task and task.get("privateStudy"):
-                clock["active"]["privateStudy"] = True
-        elif action in ("pause", "resume", "finish"):
-            if not current:
-                raise HTTPException(409, "No active session.")
-            if action == "resume":
-                if current["since"] is not None:
-                    raise HTTPException(409, "Already running.")
-                current["since"] = milliseconds()
-            else:
-                stop_interval(clock, finish=action == "finish")
-                return True
-        else:
-            item = next((i for i in clock["history"] if i["id"] == change.record), None)
-            if not item:
-                raise HTTPException(404, "Study interval not found.")
-            if action == "delete":
-                clock["history"].remove(item)
-            else:
-                if change.duration == 0:
-                    raise HTTPException(422, "Use a positive duration.")
-                item["duration"] = change.duration
-        clock["version"] += 1
+        apply_focus(s, action, change)
     return True
+
+
+def apply_focus(s, action, change):
+    """All controls, including native clicks, use this versioned transaction."""
+    floating.allow_edit()
+    clock = s["focus"]
+    current = clock["active"]
+    if change.version != clock["version"]:
+        raise HTTPException(
+            409, "Timer changed in another tab. Check the updated timer."
+        )
+    if action == "start":
+        if current:
+            raise HTTPException(409, "Finish the current session first.")
+        task = s["tasks"].get(change.task)
+        if change.task and (not task or task["done"]):
+            raise HTTPException(409, "Pick an open task.")
+        if (
+            task
+            and change.week
+            and planner.monday(change.week).isoformat()
+            not in planner.task_weeks(task, ZoneInfo(s["zone"]))
+        ):
+            raise HTTPException(409, "This task has left the week. Pick another task.")
+        stamp = milliseconds()
+        clock["active"] = dict(
+            session=secrets.token_hex(12),
+            task=change.task,
+            title=task["title"] if task else "General study",
+            since=stamp,
+        )
+        if task and task.get("course"):
+            clock["active"]["course"] = task["course"]
+        if task and task.get("privateStudy"):
+            clock["active"]["privateStudy"] = True
+        floating.started(s, change.task, change.week, stamp)
+    elif action == "reset":
+        # A pause has already saved its interval. Discard only the live segment.
+        if not current and not s.get("floating", {}).get("completed"):
+            raise HTTPException(409, "No session to reset.")
+        clock["active"] = None
+        floating.changed(s, action, milliseconds())
+    elif action in ("pause", "resume", "finish"):
+        if not current:
+            raise HTTPException(409, "No active session.")
+        if action == "resume":
+            if current["since"] is not None:
+                raise HTTPException(409, "Already running.")
+            current["since"] = milliseconds()
+            floating.changed(s, action, current["since"])
+        else:
+            if action == "pause" and current["since"] is None:
+                raise HTTPException(409, "Already paused.")
+            stop_interval(s, finish=action == "finish")
+            return
+    else:
+        item = next((i for i in clock["history"] if i.get("id") == change.record), None)
+        if not item:
+            raise HTTPException(404, "Study interval not found.")
+        if action == "delete":
+            clock["history"].remove(item)
+        else:
+            if change.duration == 0:
+                raise HTTPException(422, "Use a positive duration.")
+            item["duration"] = change.duration
+        floating.changed(s, action, milliseconds())
+    clock["version"] += 1
+
+
+class FloatingPick(Model):
+    task: str = Field(max_length=512)
+    week: str = Field(pattern=r"^\d{4}-\d\d-\d\d$")
+
+
+@app.post("/api/floating/settings")
+def floating_settings(data: dict[str, StrictBool]):
+    return floating.settings(data)
+
+
+@app.post("/api/floating/{action}")
+def floating_pick(action: Literal["open", "select"], data: FloatingPick):
+    try:
+        week = date.fromisoformat(data.week)
+    except ValueError:
+        raise HTTPException(422, "Invalid week.") from None
+    with db() as s:
+        floating.allow_edit()
+        if action == "open":
+            floating.request_open(s)
+        if action == "select" or not s["focus"]["active"]:
+            floating.select(s, data.task, week)
+    return True
+
+
+@app.get("/api/floating/watch")
+async def floating_watch(request: Request, after: int):
+    return await floating.watch(after, request)
 
 
 def course_options(s):

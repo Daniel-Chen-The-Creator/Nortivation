@@ -4,16 +4,19 @@ import json
 import os
 import secrets
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from . import floating
 from .startup import load_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 DEV_SWITCH = load_settings(ROOT)
+_commit_order = threading.Lock()
 
 
 def data_home():
@@ -139,16 +142,26 @@ def db():
             ):
                 item["course"] = "Nortivation"
         s.setdefault("focus", {"active": None, "history": [], "version": 0})
+        if (s["focus"]["active"] or {}).get("since") is not None:
+            # BEGIN IMMEDIATE may complete just before the previous writer
+            # publishes the new segment's process-local clock anchor.
+            with _commit_order:
+                floating.correct_clock(s, HOME)
         yield s
         # Also stop a running interval on completion, deletion, or remote removal.
         focus = s["focus"]
         a = focus["active"]
         if a and a["task"] and s["tasks"].get(a["task"], {}).get("done", True):
-            stop_interval(focus, finish=True)
+            stop_interval(s, finish=True)
+        floating.expire_selection(s)
         if s.flush_mail() or old != json.dumps(s):
             s["revision"] += 1
             con.execute("INSERT OR REPLACE INTO planner VALUES(1,?)", (json.dumps(s),))
-        con.commit()
+        # SQLite releases its writer lock at commit. Keep the corresponding
+        # memory notifications in that order, without locking any GUI reader.
+        with _commit_order:
+            con.commit()
+            s.floating = floating.committed(s, HOME)
     finally:
         con.close()
 
@@ -343,13 +356,16 @@ def milliseconds():
     return time.time_ns() // 1_000_000
 
 
-def stop_interval(focus, *, finish):
+def stop_interval(s, *, finish):
     """A pause stores one interval. A resume keeps the same session ID."""
+    focus = s["focus"]
     a = focus["active"]
     if a is None:
         return
+    stamp = milliseconds()
+    floating.changed(s, "finish" if finish else "pause", stamp)
     if a["since"] is not None:
-        duration = max(0, milliseconds() - a["since"])
+        duration = max(0, stamp - a["since"])
         if duration:
             focus["history"].insert(
                 0, dict(**a, id=secrets.token_hex(12), duration=duration)

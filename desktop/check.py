@@ -1,5 +1,6 @@
 """Install the produced artifact and exercise the bundled server with a temporary profile."""
 
+import argparse
 import base64
 import http.client
 import io
@@ -27,8 +28,12 @@ def run(*args):
 
 
 @contextmanager
-def installed(root):
-    if sys.platform == "darwin":
+def installed(root, appimage=None):
+    if appimage is not None:
+        if sys.platform != "linux" or appimage.suffix != ".AppImage":
+            raise ValueError("Supply a Linux .AppImage on a Linux host.")
+        yield appimage.resolve(strict=True)
+    elif sys.platform == "darwin":
         (image,) = RELEASE.glob("*.dmg")
         mount = root / "Volume"
         mount.mkdir()
@@ -113,7 +118,11 @@ def running(path, home):
     env.update(NORTIVATION_HOME=str(home), PATH=str(home))
     for name in ("stop", "ready", "error"):
         (home / name).unlink(missing_ok=True)
-    command = [str(path), "--smoke-test"]
+    command = [str(path)]
+    if path.suffix == ".AppImage":
+        command.append("--appimage-extract-and-run")
+        env["TMPDIR"] = str(home)
+    command.append("--smoke-test")
     proc = subprocess.Popen(command, env=env, cwd=home)
     try:
         deadline = time.monotonic() + 75
@@ -124,6 +133,10 @@ def running(path, home):
                     raise RuntimeError(message.read_text(encoding="utf-8"))
                 raise RuntimeError(f"Installed app did not start ({proc.poll()})")
             time.sleep(0.1)
+        if path.suffix == ".AppImage":
+            # The runtime removes its digest-named directory on exit. A second
+            # launch must not clean up the first process's extracted files.
+            env["TMPDIR"] = tempfile.mkdtemp(dir=home)
         yield command, env
     finally:
         (home / "stop").touch()
@@ -191,6 +204,8 @@ def check(path, home):
             "/",
             "/styles.css",
             "/today.css",
+            "/floating.js",
+            "/floating.css",
             "/app.js",
             "/icons.js",
             "/brief.js",
@@ -222,6 +237,24 @@ def check(path, home):
         request("/api/tasks", {"title": "Review lab notes", "week": "2028-01-03"})
         (key,) = request("/api/state")["tasks"]
         request("/api/focus/start", {"task": key, "version": 0, "week": "2028-01-03"})
+        state = request("/api/state")["floating"]
+        assert state["status"] == "running" and state["sessionId"]
+        if sys.platform in ("darwin", "win32") or os.getenv("DISPLAY"):
+            assert state["native"]
+            request("/api/floating/open", {"task": key, "week": "2028-01-03"})
+            for mode in ("full", "compact"):
+                if mode == "compact":
+                    request("/api/floating/settings", {"compact": True})
+                deadline = time.monotonic() + 10
+                while not (home / f"timer-{mode}").exists():
+                    if time.monotonic() > deadline:
+                        raise AssertionError(f"Packaged {mode} timer did not open")
+                    time.sleep(0.1)
+                assert (
+                    request("/api/state")["floating"]["sessionId"] == state["sessionId"]
+                )
+            request("/api/floating/settings", {"enabled": False})
+            print("Verified packaged Tk timer, compact mode and shared session ID.")
         time.sleep(1.1)
         request("/api/focus/finish", {"version": 1})
         request(
@@ -234,7 +267,13 @@ def check(path, home):
         assert request("/api/outlook/overview", {})["items"][0]["id"] == suggestion
         assert saved["tasks"][key]["title"] == "Review lab notes"
         assert saved["taskWeeks"][key] == []
-        assert saved["focus"]["history"][0]["duration"] >= 1000
+        (interval,) = saved["focus"]["history"]
+        assert (
+            interval["session"] == state["sessionId"] and interval["duration"] >= 1000
+        )
+        if state["native"]:
+            assert not saved["floating"]["prefs"]["enabled"]
+            assert saved["floating"]["prefs"]["compact"]
         assert saved["term"]["meetings"][0]["start"] == "10:00"
     print(
         "Verified embedded runtime, Outlook dependencies and local review, assets, "
@@ -354,10 +393,15 @@ def check_saved_school(exe, home, *, seed=False):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--appimage", type=Path, help="Test a Linux AppImage without FUSE"
+    )
+    options = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         home = root / "Test Profile"
-        with installed(root) as exe:
+        with installed(root, options.appimage) as exe:
             check(exe, home)
             sys.path.insert(0, str(ROOT))
             from desktop.launcher import VERSION
