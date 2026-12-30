@@ -45,3 +45,5 @@ jobs:
           driver="$(python -c 'from nortivation.flow_assist import installed_driver; print(installed_driver())')"
           "$driver/node" checks/flow_portal.cjs "$driver/package" "$CHROMIUM"
           python -m checks.quick_setup
+      - name: Resume, relaunch and pause a saved Quercus connection offline
+        run: CHROMIUM="$(command -v google-chrome)" python -m checks.quercus_resume

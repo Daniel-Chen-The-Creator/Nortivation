@@ -21,7 +21,7 @@ URL = "http://127.0.0.1:8765"
 
 
 @contextmanager
-def running(home, *, outlook=False):
+def running(home, *, outlook=False, quercus=False):
     env = {
         k: v
         for k, v in os.environ.items()
@@ -52,6 +52,9 @@ def running(home, *, outlook=False):
     if outlook:
         (home / "browser-fixture").touch()
         command = ["-m", "checks.mock_outlook"]
+    if quercus:
+        (home / "quercus-fixture").touch()
+        command = ["-m", "checks.quercus_resume", "--server"]
     proc = subprocess.Popen([sys.executable, *command], env=env, cwd=ROOT)
     try:
         for _ in range(150):

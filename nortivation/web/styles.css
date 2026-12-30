@@ -2704,6 +2704,49 @@ dialog pre {
 }
 
 /* Connection status and local developer checks */
+.settings .schoolPanel:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.schoolPanel .savedSchool {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 15px;
+  background: #f1f5ff;
+  color: #17335d;
+  border: 1px solid #dce6ff;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.schoolPanel .savedSchool p {
+  margin: 0;
+  color: #455777;
+}
+.savedSchool .primary {
+  min-height: 42px;
+  height: auto;
+  padding: 9px;
+  white-space: normal;
+}
+.savedSchool.active {
+  background: #edf9f6;
+  color: #0d6554;
+  border-color: #ccebe2;
+}
+.savedSchool .row.wrap {
+  justify-content: space-between;
+}
+.savedSchool.busy {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+}
+.schoolPanel summary {
+  cursor: pointer;
+  font-size: 13px;
+}
 .schoolPanel .connectionState {
   font-size: 12px;
   padding: 5px 9px;

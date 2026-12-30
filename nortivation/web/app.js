@@ -200,6 +200,9 @@ async function refresh(force = true) {
     data.courseUpdates?.limited !== live?.courseUpdates?.limited ||
     data.lastSync !== live?.lastSync ||
     data.developer?.status !== live?.developer?.status ||
+    data.developer?.macSync?.generation !==
+      live?.developer?.macSync?.generation ||
+    data.developer?.macSync?.action !== live?.developer?.macSync?.action ||
     data.error !== live?.error;
   live = data;
   if (!s) {
@@ -214,20 +217,7 @@ async function refresh(force = true) {
   }
   s = live;
   const panel = dialog.open && dialog.querySelector(".settings .schoolPanel");
-  if (panel && schoolChanged) {
-    const expanded = panel.querySelector("details[open]");
-    const focused = panel.contains(document.activeElement)
-      ? document.activeElement.dataset.act
-      : null;
-    panel.outerHTML = schoolStatus();
-    const next = dialog.querySelector(".schoolPanel");
-    const details = next.querySelector("details");
-    if (expanded && details) details.open = true;
-    if (focused)
-      Array.from(next.querySelectorAll("button"))
-        .find((item) => item.dataset.act === focused)
-        ?.focus({ preventScroll: true });
-  }
+  if (panel && schoolChanged) renderSchoolPanel(panel);
   const prev = now;
   clock();
   if (prev && prev.slice(0, 10) !== today && selected === prev.slice(0, 10))
@@ -236,6 +226,20 @@ async function refresh(force = true) {
     if (document.activeElement?.id !== "search" || force) render();
     notify();
   }
+}
+function renderSchoolPanel(panel) {
+  const expanded = panel.querySelector("details[open]");
+  const focused = panel.contains(document.activeElement)
+    ? document.activeElement.dataset.act
+    : null;
+  panel.outerHTML = schoolStatus();
+  const next = dialog.querySelector(".schoolPanel");
+  const details = next.querySelector("details");
+  if (expanded && details) details.open = true;
+  if (focused)
+    Array.from(next.querySelectorAll("button"))
+      .find((item) => item.dataset.act === focused)
+      ?.focus({ preventScroll: true });
 }
 function notify() {
   if (
@@ -1498,8 +1502,120 @@ const downloadURL =
 function schoolBlocked(d) {
   return ["Paused", "Rejected", "Expired", "Session ended"].includes(d?.status);
 }
+let changingMacSync = "";
+const schoolText = (en, zh) => (navigator.language.startsWith("zh") ? zh : en);
+function savedSchoolControls(choice, waiting, error) {
+  const t = schoolText;
+  if (changingMacSync) {
+    return `<div class="savedSchool busy" role="status">${icon("sync")}<span>${
+      changingMacSync === "resume"
+        ? t(
+            "Checking Quercus… Allow Keychain access if asked.",
+            "正在连接 Quercus… 如有提示，请允许访问钥匙串。",
+          )
+        : t("Pausing sync…", "正在暂停同步…")
+    }</span></div>`;
+  }
+  if (choice.action === "resume") {
+    return `<div class="savedSchool">
+      <b>${t("Your connection is saved on this Mac", "这台 Mac 已保存你的连接")}</b>
+      <p id="resumeInfo">${t("Use my saved Quercus test account from Keychain. Remember this choice after updates.", "使用钥匙串中本人的 Quercus 测试账号。应用更新后也会记住这个选择。")}</p>
+      <button type="button" class="primary" data-act="resumeQuercus" data-id="${choice.generation}" aria-describedby="resumeInfo">${icon("sync")}Resume sync · 恢复同步</button>
+    </div>`;
+  }
+  const healthy =
+    !error && !s.syncing && !waiting && s.developer.status === "Connected";
+  const label = healthy
+    ? t("Automatic sync is on", "已开启自动同步")
+    : s.syncing
+      ? t("Checking Quercus…", "正在同步 Quercus…")
+      : waiting || s.schoolFailure?.transient
+        ? t("Will retry automatically", "稍后会自动重试")
+        : s.developer.status === "Rechecking"
+          ? t("Checking your connection…", "正在检查连接…")
+          : t("Sync needs your attention", "还需一步才能同步");
+  return `<div class="savedSchool${healthy ? " active" : ""}">
+    <b class="row">${icon(healthy ? "check" : "sync")}${label}</b>
+    ${error && !s.syncing ? `<p role="status">${esc(error)}</p>` : ""}
+    <div class="row wrap">
+      ${!waiting && !s.syncing ? button("sync", "sync", t("Sync now", "立即同步"), "outline") : ""}
+      ${button("pauseQuercus", "pause", "Pause sync · 暂停同步", "text", String(choice.generation))}
+    </div>
+  </div>`;
+}
+async function changeMacSync(action, id) {
+  const choice = s.developer?.macSync;
+  if (changingMacSync) return;
+  if (choice?.action !== action || String(choice.generation) !== id) {
+    await refresh();
+    return toast(
+      schoolText(
+        "The connection changed. Check it again.",
+        "连接已变化，请重新核对。",
+      ),
+    );
+  }
+  const redraw = () => {
+    const panel = dialog.open && dialog.querySelector(".settings .schoolPanel");
+    if (panel) renderSchoolPanel(panel);
+  };
+  changingMacSync = action;
+  redraw();
+  let result;
+  try {
+    result = await api("quercus/saved-sync", {
+      action,
+      generation: choice.generation,
+      confirm: true,
+    });
+  } finally {
+    changingMacSync = "";
+    try {
+      await refresh();
+    } finally {
+      redraw();
+    }
+  }
+  const next = s.developer?.macSync;
+  if (result.status === "busy")
+    return toast(
+      schoolText(
+        "Sync in progress. Try again shortly.",
+        "正在同步，请稍后再试。",
+      ),
+    );
+  if (next?.generation !== choice.generation + 1) return;
+  if (
+    result.status === "synced" &&
+    !s.error &&
+    s.developer.status === "Connected"
+  )
+    toast(
+      schoolText(
+        "Quercus synced. Automatic sync is on.",
+        "Quercus 同步成功，已开启自动同步。",
+      ),
+    );
+  else if (result.status === "paused")
+    toast(
+      schoolText(
+        "Sync paused. Your connection and tasks are saved.",
+        "已暂停同步，连接和任务均已保留。",
+      ),
+    );
+  else if (result.status === "waiting")
+    toast(
+      schoolText(
+        "Sync will resume when the school allows another check.",
+        "学校允许再次检查时会自动同步。",
+      ),
+    );
+  else if (s.error && !dialog.querySelector(".schoolPanel")) toast(s.error);
+}
 function schoolStatus() {
   const d = s.developer;
+  const choice = d?.macSync;
+  const managed = ["resume", "pause"].includes(choice?.action);
   const rows = Object.values(s.tasks).filter((t) => t.source === "Canvas");
   const blocked = schoolBlocked(d);
   const failure = s.schoolFailure;
@@ -1507,8 +1623,13 @@ function schoolStatus() {
   const retryAfter = s.schoolRetryAfter || failure?.retryAfter;
   const waiting = retryAfter > Date.now() / 1000;
   const status =
+    (changingMacSync === "resume" && "Syncing…") ||
+    (changingMacSync === "pause" && "Pausing…") ||
     (s.syncing && "Syncing…") ||
-    (!blocked && waiting && !failure && "Waiting to retry") ||
+    (!blocked &&
+      waiting &&
+      (!failure || d?.status === "Rechecking") &&
+      "Waiting to retry") ||
     (!blocked && d?.status !== "Rechecking" && failure?.label) ||
     (s.error && d?.status === "Connected" && "Sync issue") ||
     d?.status ||
@@ -1522,35 +1643,98 @@ function schoolStatus() {
   const startup = desktop
     ? "Choose Quit in the desktop window. Check ~/.nortivation/.env and reopen the app."
     : "Stop the server with Control+C or stop its login job. Check the project .env and restart.";
-  const hint = {
-    Paused:
-      "Personal testing is off or the school has changed. Only the author testing their own Quercus account should set NORTIVATION_QUERCUS_DEV=1. Leave your saved connection in place.",
-    Rechecking: "Waiting for a fresh sync. Saved tasks are still available.",
-    "Session ended": "The temporary session ended. Connect again to resume.",
-    Rejected: "Quercus rejected this credential (HTTP 401). Check your access.",
-    Expired: "Your recorded expiry has passed.",
-  }[d?.status];
+  const reason = {
+    disabled: schoolText(
+      "Personal testing is explicitly off. Check your Mac startup settings before resuming.",
+      "Mac 启动设置中已明确关闭个人测试。请先检查设置。",
+    ),
+    unsafe: schoolText(
+      "Your Mac settings or planner file could not be verified. Check file permissions.",
+      "无法确认本机配置或数据文件的安全性，请检查文件权限。",
+    ),
+    restart: schoolText(
+      "Your settings changed. Quit the app and open it again.",
+      "本机配置已变化，请完全退出再打开应用。",
+    ),
+    school: schoolText(
+      "This saved account belongs to a different school or server. Check your Quercus address.",
+      "学校或服务器与保存的连接不匹配，请核对 Quercus 地址。",
+    ),
+  }[choice?.action];
+  const hint =
+    managed && d.status === "Paused"
+      ? ""
+      : reason ||
+        {
+          Paused:
+            "Personal testing is off or the school has changed. Only the author testing their own Quercus account should set NORTIVATION_QUERCUS_DEV=1. Leave your saved connection in place.",
+          Rechecking:
+            "Waiting for a fresh sync. Saved tasks are still available.",
+          "Keychain unavailable": schoolText(
+            "Unlock your Mac Keychain, then choose Sync now. Allow Nortivation access if asked. If the saved entry is gone, renew the original connection.",
+            "请解锁 Mac 钥匙串，再点「立即同步」。如有提示，请允许访问。若已删除钥匙串中的记录，需要重新连接。",
+          ),
+          "Account mismatch": schoolText(
+            "The Keychain account has changed. Restore the original account before retrying.",
+            "钥匙串中的账号已更换。请恢复原账号后再试，已保存的任务会保留。",
+          ),
+          "Session ended":
+            "The temporary session ended. Connect again to resume.",
+          Rejected:
+            "Quercus rejected this credential (HTTP 401). Check your access.",
+          Expired: "Your recorded expiry has passed.",
+        }[d?.status];
   const replacement =
     d?.status === "Rejected" || d?.status === "Expired"
       ? d.enabled
         ? " Replace your credential to resume."
         : " Use the original test setup to renew personal access."
       : "";
+  const error =
+    managed && (d.status === "Paused" || changingMacSync)
+      ? ""
+      : hint || s.error;
+  const activity =
+    changingMacSync === "resume" || s.syncing
+      ? schoolText("Syncing…", "同步中…")
+      : blocked
+        ? schoolText(
+            "Sync stopped · saved tasks kept",
+            "同步已暂停，任务已保留",
+          )
+        : managed && (error || waiting)
+          ? schoolText("Saved tasks kept", "任务已保留")
+          : schoolText(
+              `Normally checks every ${s.poll}s`,
+              `通常每 ${s.poll} 秒检查一次`,
+            );
+  const disconnect = button(
+    "disconnect",
+    "",
+    "Disconnect",
+    "outline",
+    "canvas",
+  );
   return `<section class="schoolPanel">
- <div class="row wrap between"><b>Quercus / Canvas</b><span class="connectionState ${s.error || hint ? "attention" : ""}">${esc(status)}</span></div>
- <p>${esc(s.canvasHost)} · ${blocked ? "Sync stopped · saved tasks kept" : `Normally checks every ${s.poll}s`}</p>
+ <div class="row wrap between"><b>Quercus / Canvas</b><span role="status" class="connectionState ${error || blocked ? "attention" : ""}">${esc(status)}</span></div>
+ <p>${esc(s.canvasHost)} · ${esc(activity)}</p>
+ ${managed ? savedSchoolControls(choice, waiting, error) : ""}
  ${s.canvas ? `<div class="syncCounts"><span><b>${s.syncedCourses}</b> Courses</span><span><b>${rows.length}</b> Assignments</span><span><b>${rows.filter((t) => !t.done).length}</b> Open</span></div>` : ""}
  ${s.lastSync ? `<p>Last successful sync · ${local(s.lastSync).replace("T", " ")}</p>` : ""}
  ${expiry ? `<p>Access expiry · ${expiry} (${esc(s.zone)})<br>${d.remember ? "Mac Keychain" : "Temporary session"} · Reminders at 72h and 24h.</p>` : ""}
- ${hint || s.error ? `<p class="syncProblem">${esc((hint || s.error) + replacement)}</p>` : ""}
- <div class="row wrap">
+ ${error && !managed ? `<p role="status" class="syncProblem">${esc(error + replacement)}</p>` : ""}
+ ${
+   managed
+     ? ""
+     : `<div class="row wrap">
  ${action ? button("testQuercus", "", d.status ? "Replace token" : "Connect test account", "primary") : ""}
  ${(s.canvas || s.feed) && !blocked && !waiting && !s.syncing ? button("sync", "sync", "Sync now", "outline") : ""}
- ${s.canvas ? button("disconnect", "", "Disconnect", "outline", "canvas") : s.canCanvas ? button("connect", "", "Connect Quercus / Canvas", "primary", "canvas") : ""}
- </div>
+ ${s.canvas ? disconnect : s.canCanvas ? button("connect", "", "Connect Quercus / Canvas", "primary", "canvas") : ""}
+ </div>`
+ }
  ${action ? "<p>Developer testing only · Your own Quercus account.</p>" : !s.canvas && !s.canCanvas ? "<p>Use the private calendar feed below. Full API access needs a school-approved OAuth key.</p>" : ""}
  ${waiting ? `<p>Retry after ${local(retryAfter).replace("T", " ")} · ${esc(s.zone)}</p>` : ""}
- <details ${blocked ? "open" : ""}><summary>Running the ${desktop ? "desktop app" : "source version"} · v${esc(s.software?.current)}</summary><p>${startup} Refreshing the page cannot reload settings. Port 8765 can only serve one copy.</p></details>
+ <details ${blocked && !managed ? "open" : ""}><summary>Running the ${desktop ? "desktop app" : "source version"} · v${esc(s.software?.current)}</summary>${managed ? `<p>${schoolText("Pausing keeps your tasks. Disconnecting removes synced Canvas tasks and the saved connection.", "暂停会保留任务，断开连接会移除已同步的 Canvas 任务和已保存的连接。")}</p>${disconnect}` : `<p>${startup} Refreshing the page cannot reload settings. Port 8765 can only serve one copy.</p>`}</details>
  ${d?.restored ? "<p>Using your Mac’s saved test connection. New credentials require the original developer setup.</p>" : ""}
  ${markerSettings()}</section>`;
 }
@@ -1600,10 +1784,12 @@ function schoolWarning() {
     d.status === "Connected"
       ? `Quercus access expires ${local(d.expires).replace("T", " ")} · ${esc(s.zone)}`
       : `Quercus · ${esc(d.status)}. Saved tasks kept.`;
-  return `<div class="error row wrap between"><span>${msg}</span>${button("settings", "settings", "Review connection", "outline")}</div>`;
+  return `<div class="error row wrap between"><span>${msg}</span>${button("settings", "settings", schoolText("Review connection", "查看连接"), "outline", "quercus")}</div>`;
 }
 
-function settings() {
+function settings(showSchool = false) {
+  const first =
+    showSchool === true || s.developer?.macSync?.action === "resume";
   const zones = [
     "St_Johns",
     "Halifax",
@@ -1631,10 +1817,10 @@ function settings() {
   ].map((x) => "America/" + x);
   modal(
     "Settings",
-    `<div class="settings"><label>Campus time zone<select id="zone">${zones.map((z) => `<option ${z === s.zone ? "selected" : ""}>${z}</option>`).join("")}</select></label>
+    `<div class="settings">${first ? schoolStatus() : ""}<label>Campus time zone<select id="zone">${zones.map((z) => `<option ${z === s.zone ? "selected" : ""}>${z}</option>`).join("")}</select></label>
  ${assistant.updateSummary(s.software)}
  ${reminderSettings()}
- ${schoolStatus()}
+ ${first ? "" : schoolStatus()}
  ${mail.card()}
  ${!s.canvas ? `<section><b>Private calendar feed</b><p>In Quercus, open Calendar → Calendar Feed. Paste your private .ics link below. Dated items only. Keep this link secret.</p>${s.customFeed ? button("removeFeed", "", "Remove feed", "outline") : `<form id="feedForm"><input type="password" name="url" required maxlength="4096" aria-label="Calendar link" autocomplete="off" placeholder="${esc(s.canvasHost)}/…ics"><button class="outline">Connect calendar feed</button></form>`}</section>` : ""}
  ${coach.status()}
@@ -2025,7 +2211,9 @@ async function act(b) {
     return;
   }
   if (a === "close") return dialog.close();
-  if (a === "settings") return settings();
+  if (a === "settings") return settings(id === "quercus");
+  if (a === "resumeQuercus") return changeMacSync("resume", id);
+  if (a === "pauseQuercus") return changeMacSync("pause", id);
   if (a === "testQuercus") return developerForm();
   if (a === "alerts") return alerts();
   if (a === "read") {
