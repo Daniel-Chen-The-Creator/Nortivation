@@ -384,6 +384,8 @@ def submission_status(sub):
 
 def token(provider):
     with db() as s:
+        if provider == "canvas" and school_paused(s):
+            raise DevelopmentPaused("Paused")
         old = s["auth"][provider].copy()
     if provider == "canvas" and old.get("developer"):
         access = dev_access(old)
@@ -517,24 +519,41 @@ def calendar_rows(data, zone):
 
 def school_retry_after(s):
     retry = max(
-        s.get("noticeRetry", 0) if "canvas" in s["auth"] else 0,
+        s.get("noticeRetry", 0) if "canvas" in s["auth"] else s.get("calendarRetry", 0),
         s.get("schoolFailure", {}).get("retryAfter", 0),
     )
     return retry if retry and retry > time.time() else 0
 
 
+def saved_feed(s):
+    return s.get("calendarLink") or s.get("calendarUrl") or FEED
+
+
 def source_id(s):
     if "canvas" in s["auth"]:
         return "API-" + fingerprint(CANVAS + s["auth"]["canvas"]["user"])
-    feed = s.get("calendarUrl") or FEED
+    feed = saved_feed(s)
+    if isinstance(feed, dict):
+        return feed["source"]
     return "feed-" + fingerprint(feed) if feed else ""
+
+
+def school_paused(s):
+    """A pause applies only to the OAuth account or calendar that was selected."""
+    return bool(
+        s.get("schoolPause")
+        and not s["auth"].get("canvas", {}).get("developer")
+        and s["schoolPause"] == source_id(s)
+    )
 
 
 def checked_feed(url):
     # Only the configured school origin can be connected from the web form.
     url = url.replace("webcal://", "https://", 1)
     if (
-        not valid_url(url)
+        len(url) > 4096
+        or any(c.isspace() or ord(c) < 32 or c == "\\" for c in url)
+        or not valid_url(url)
         or not url.startswith(CANVAS + "/")
         or not urlparse(url).path.lower().endswith(".ics")
     ):
@@ -543,6 +562,17 @@ def checked_feed(url):
 
 
 def pull(source, zone, feed):
+    if not source.startswith("API-") and isinstance(feed, dict):
+        from .calendar_link import unlock
+
+        link = unlock(feed)
+        with db() as s:
+            if saved_feed(s) != feed or source_id(s) != source or school_paused(s):
+                from .calendar_link import lock
+
+                lock(feed)
+                raise DevelopmentPaused("Paused")
+        feed = link
     with httpx.Client(timeout=15, trust_env=False) as client:
         if source.startswith("API-"):
             return CourseRows(client, token("canvas")["access"])

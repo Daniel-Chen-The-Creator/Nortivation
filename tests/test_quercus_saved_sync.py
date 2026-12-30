@@ -318,7 +318,7 @@ class SavedSync(unittest.TestCase):
 
     def test_pause_while_keychain_is_open_does_not_start_a_request(self):
         def unlock(*args):
-            app.change_mac_sync("pause", 1)
+            app.change_saved_sync("pause", 1)
             return self.secret
 
         self.vault.get_password.side_effect = unlock
@@ -332,7 +332,7 @@ class SavedSync(unittest.TestCase):
 
             def on_read(req, target=target, index=index):
                 if req.url.path == target:
-                    app.change_mac_sync("pause", 2 * index + 1)
+                    app.change_saved_sync("pause", 2 * index + 1)
 
             self.on_read = on_read
             self.assertEqual(self.change(generation=2 * index), "discarded")

@@ -9,7 +9,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-VERSION = "0.16.0"
+VERSION = "0.16.1"
 HOST, PORT = "127.0.0.1", 8765
 URL = f"http://{HOST}:{PORT}"
 
@@ -84,6 +84,7 @@ def serve(sock, probe):
         if (
             (state["baseline"] and state["baseline"] != conn.source_id(state))
             or saved_host != conn.CANVAS
+            or state.get("calendarLink", {}).get("host", conn.CANVAS) != conn.CANVAS
             or (saved_feed and not saved_feed.startswith(conn.CANVAS + "/"))
         ):
             raise ValueError(
@@ -247,9 +248,10 @@ def check_mail_runtime(probe):
     import certifi
     import msal
 
-    from nortivation import flow_assist
+    from nortivation import calendar_assist, flow_assist
 
     flow_assist.check_runtime()
+    calendar_assist.check_runtime()
 
     if not callable(filedialog.askdirectory):
         raise RuntimeError("The native folder dialog is missing")

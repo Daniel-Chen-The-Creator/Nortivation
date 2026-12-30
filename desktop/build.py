@@ -90,6 +90,7 @@ def flow_runtime():
     node = base / ("node.exe" if os.name == "nt" else "node")
     yield "--add-binary", package.locate_file(node), "flow-runtime"
     yield "--add-data", ROOT / "desktop/flow_portal.cjs", "desktop"
+    yield "--add-data", ROOT / "desktop/quercus_portal.cjs", "desktop"
     # Use the wheel's inventory. A developer may also have downloaded browsers
     # or created files in this directory that must never be redistributed.
     for path in package.files or ():
