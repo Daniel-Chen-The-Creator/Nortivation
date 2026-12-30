@@ -225,6 +225,7 @@ def freeze():
                 "index.html",
                 "app.js",
                 "styles.css",
+                "today.css",
                 "icons.js",
                 "brief.js",
                 "brief.css",
@@ -239,6 +240,10 @@ def freeze():
                 "Inter-LICENSE.txt",
                 "mark.svg",
                 "ridge.svg",
+                "focus-spring.webp",
+                "focus-summer.webp",
+                "focus-autumn.webp",
+                "focus-winter.webp",
             ]
         ),
     ]:

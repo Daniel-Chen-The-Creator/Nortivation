@@ -10,9 +10,11 @@ import sys
 import tempfile
 import time
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 from zipfile import ZipFile
+from zoneinfo import ZoneInfo
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -148,6 +150,107 @@ def capture(page, name):
         page.screenshot(path=str(path / f"{name}-{w}.png"))
 
 
+def this_week(page):
+    page.locator("#nav [data-act=calendar]").click()
+    expect(page.locator("#timer")).to_be_hidden()
+    expect(page.locator("#myWeekTasks")).to_be_visible()
+
+
+def today(page):
+    page.locator("#nav [data-act=home]").click()
+    expect(page.locator("#timer")).to_be_visible()
+    expect(page.locator("#todayTasks")).to_be_visible()
+
+
+def campus_time(page, stamp):
+    page.clock.set_fixed_time(stamp)
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
+
+def check_seasons(page):
+    # The saved calendar week and device timezone must not choose the season.
+    # Midnight in Toronto is 05:00 UTC in March/December, 04:00 in June/September.
+    page.clock.set_fixed_time("2027-03-01T04:59:00Z")
+    page.add_init_script("sessionStorage.weekDate='2027-07-05'")
+    page.goto(URL)
+    expect(page.locator("#nav [data-act=home]")).to_have_accessible_name("Today")
+    expect(page.locator("#nav [data-act=calendar]")).to_have_accessible_name(
+        "This week"
+    )
+    timer = page.locator("#timer")
+    expect(timer).to_be_visible()
+    expect(timer).to_have_attribute("data-season", "winter")
+    for stamp, season in (
+        ("2027-03-01T05:00:00Z", "spring"),
+        ("2027-06-01T04:00:00Z", "summer"),
+        ("2027-09-01T04:00:00Z", "autumn"),
+        ("2027-12-01T05:00:00Z", "winter"),
+    ):
+        campus_time(page, stamp)
+        expect(timer).to_have_attribute("data-season", season)
+        capture(page, "today-" + season)
+
+
+def focus_state(page):
+    response = page.request.get(URL + "/api/state", headers={"X-Nortivation": "1"})
+    assert response.ok
+    return response.json()["focus"]
+
+
+def check_background_timer(page):
+    # Use a real clock for elapsed time. A different selected week must survive
+    # navigation, but must never replace the tasks offered by Today.
+    now = datetime.now(ZoneInfo("America/Toronto")).date()
+    later = (now + timedelta(days=14)).isoformat()
+    api(page, "tasks", dict(title="Later project", week=later))
+    page.add_init_script(f"sessionStorage.weekDate='{later}'")
+    page.goto(URL)
+    expect(page.locator("#timer")).to_be_visible()
+    expect(page.locator("#todayTasks")).not_to_contain_text("Later project")
+    expect(page.locator("#focusTask option")).to_have_count(1)
+    page.locator("#top [data-act=addTask]").click()
+    form = page.locator("#taskForm")
+    form.locator("[name=title]").fill("Current notes")
+    form.locator(".primary").click()
+    row = page.locator("#todayOpen .taskRow").filter(has_text="Current notes")
+    expect(row).to_be_visible()
+    expect(row.locator("[data-act=toggle]")).to_be_visible()
+    expect(page.locator("#focusTask option")).to_have_count(2)
+    expect(page.locator("#focusTask")).to_contain_text("Current notes")
+    row.locator("[data-act=focusRow]").click()
+    expect(page.locator("#timer .currentFocus")).to_contain_text("Current notes")
+    before = focus_state(page)
+    assert before["active"]["title"] == "Current notes"
+    assert not before["history"]
+    this_week(page)
+    expect(page.locator("#myWeekTasks")).to_contain_text("Later project")
+    expect(page.locator("#myWeekTasks")).not_to_contain_text("Current notes")
+    hidden_at = page.evaluate("Date.now()")
+    capture(page, "week-timer-hidden")
+    page.locator(".pager [data-act=next]:visible").first.click()
+    expect(page.locator("#myWeekTasks")).not_to_contain_text("Later project")
+    page.wait_for_function("start => Date.now() - start >= 1200", arg=hidden_at)
+    assert focus_state(page) == before
+    today(page)
+    expect(page.locator("#timer .currentFocus")).to_contain_text("Current notes")
+    expect(page.locator("#timer #digits")).not_to_have_text("00:00:00")
+    assert focus_state(page) == before
+    page.locator("#timer [data-act=finish]").click()
+    expect(page.locator("#focusTask")).to_be_visible()
+    saved = focus_state(page)
+    assert saved["active"] is None
+    (interval,) = saved["history"]
+    assert interval["session"] == before["active"]["session"]
+    assert interval["duration"] >= 1000
+    row.locator("[data-act=toggle]").click()
+    expect(row).to_have_count(0)
+    expect(page.locator("#focusTask option")).to_have_count(1)
+    this_week(page)
+    expect(page.locator("#myWeekTasks")).not_to_contain_text("Later project")
+    page.locator(".pager [data-act=prev]:visible").first.click()
+    expect(page.locator("#myWeekTasks")).to_contain_text("Later project")
+
+
 def winter_term():
     return dict(
         name="Winter 2027",
@@ -169,12 +272,21 @@ def winter_term():
     )
 
 
+def mail_week(page):
+    # Match the week of the offline school and Outlook fixtures. Today follows
+    # campus time independently of the week last displayed in the calendar.
+    page.clock.set_fixed_time("2027-01-11T17:00:00Z")
+    page.add_init_script("sessionStorage.weekDate='2027-01-11'")
+
+
 def check_mail(page):
     page.set_default_timeout(6000)
-    page.add_init_script("sessionStorage.weekDate='2027-01-11'")
+    mail_week(page)
     page.goto(URL)
     expect(page.locator("#focusTask option")).to_have_count(1)
+    this_week(page)
     expect(page.locator("#inlineFile")).to_have_count(1)
+    today(page)
     page.locator('#tools [data-act="settings"]').click()
     page.locator('#outlookCard [data-act="mail-connect"]').click()
     expect(page.locator("#dialog")).to_contain_text("app ID")
@@ -200,6 +312,9 @@ def check_mail(page):
     api(page, "outlook/clear", {})
     api(page, "term", winter_term())
     page.reload()
+    this_week(page)
+    target = page.locator("[data-act=meeting][data-date='2027-01-14']")
+    expect(target).to_be_visible()
     page.locator("#tools [data-act=settings]").click()
     page.locator("#outlookCard [data-act=mail-paste]").click()
     msg = "ABC123 TUT0101 on Jan 14 moves to BA 1200. Problem Set 2 is now due Jan 15 at 5 pm Toronto time."
@@ -217,7 +332,6 @@ def check_mail(page):
     page.locator("#mailEdit .primary").click()
     expect(page.locator("dialog .mailTag")).to_have_text("Confirmed")
     page.locator("#dialog [data-act=close]").click()
-    target = page.locator("[data-act=meeting][data-date='2027-01-14']")
     expect(target).to_contain_text("Room change")
     expect(
         page.locator("[data-act=meeting][data-date='2027-01-15'] .courseBadge")
@@ -226,6 +340,7 @@ def check_mail(page):
     expect(page.locator(".mailBrief")).to_contain_text("BA 1200")
     capture(page, "class")
     page.locator("#dialog [data-act=close]").click()
+    today(page)
     expect(page.locator("#focusTask option")).to_have_count(1)
     page.locator("#tools [data-act=alerts]").click()
     page.locator("#dialog [data-act=mail-review]").click()
@@ -235,10 +350,13 @@ def check_mail(page):
     page.locator("#mailEdit .primary").click()
     expect(page.locator("dialog .mailTag")).to_have_text("Confirmed")
     page.locator("#dialog [data-act=close]").click()
+    this_week(page)
     page.locator("#suggestedTasks [data-act=mail-add]").scroll_into_view_if_needed()
     capture(page, "suggestions")
     page.locator("#suggestedTasks [data-act=mail-add]").click()
     expect(page.locator("#myWeekTasks")).to_contain_text("Problem Set 2")
+    today(page)
+    expect(page.locator("#todayTasks")).to_contain_text("Problem Set 2")
     expect(page.locator("#focusTask option")).to_have_count(2)
     page.locator("#timer .focusSearch").click()
     expect(page.locator("#focusMatches")).to_contain_text("General study")
@@ -249,12 +367,18 @@ def check_mail(page):
     expect(page.locator("#timer .currentFocus")).to_contain_text("Problem Set 2")
     page.locator("#timer [data-act=finish]").click()
     expect(page.locator("#focusTask")).to_be_visible()
+    this_week(page)
     page.locator("#myWeekTasks .mine").hover()
     page.locator("#myWeekTasks .pickRemove").click()
+    expect(page.locator("#myWeekTasks .mine")).to_have_count(0)
+    today(page)
     expect(page.locator("#focusTask option")).to_have_count(1)
+    this_week(page)
     page.locator("#suggestedTasks [data-act=mail-add]").click()
-    expect(page.locator("#focusTask option")).to_have_count(2)
+    expect(page.locator("#myWeekTasks")).to_contain_text("Problem Set 2")
     capture(page, "picked")
+    today(page)
+    expect(page.locator("#focusTask option")).to_have_count(2)
     assert "Problem Set" not in page.evaluate(
         "JSON.stringify([localStorage,sessionStorage])"
     )
@@ -270,10 +394,13 @@ def check_mail(page):
 
 def check_restart(page):
     page.reload()
-    expect(page.locator("#myWeekTasks")).to_contain_text("Problem Set 2")
+    expect(page.locator("#todayTasks")).to_contain_text("Problem Set 2")
     expect(page.locator("#focusTask option")).to_have_count(2)
     page.locator("#timer [data-act=history]").click()
     expect(page.locator("dialog")).to_contain_text("Problem Set 2")
+    page.locator("dialog [data-act=close]").click()
+    this_week(page)
+    expect(page.locator("#myWeekTasks")).to_contain_text("Problem Set 2")
 
 
 def folder_options(panel):
@@ -472,6 +599,7 @@ def check_folder(page, home):
 
 def check_connected(page):
     page.set_default_timeout(9000)
+    mail_week(page)
     page.goto(URL)
     api(page, "term", winter_term())
     page.reload()
@@ -534,7 +662,13 @@ def check_connected(page):
     capture(page, "opportunity")
     page.locator("dialog [data-act=close]").click()
     expect(page.locator("#focusTask option")).to_have_count(1)
+    campus_time(page, "2027-01-14T14:00:00Z")
     meeting = page.locator("[data-act=meeting][data-date='2027-01-14']")
+    expect(meeting).to_be_visible()
+    expect(meeting.locator(".courseBadge")).to_contain_text("Room change")
+    expect(meeting).not_to_contain_text("SS 101")
+    capture(page, "today-room-change")
+    this_week(page)
     expect(meeting).to_contain_text("Room change")
     expect(
         page.locator("[data-act=meeting][data-date='2027-01-15'] .courseBadge")
@@ -564,11 +698,14 @@ def check_connected(page):
     capture(page, "preview")
     page.locator("[data-act=mail-send-summary]").click()
     expect(page.locator("#mailDraft")).to_contain_text("Problem Set 2 due Jan 15")
-    expect(page.locator("#focusTask option")).to_have_count(1)
     page.locator("dialog [data-act=close]").click()
+    today(page)
+    expect(page.locator("#focusTask option")).to_have_count(1)
+    this_week(page)
     expect(page.locator("#suggestedTasks")).not_to_contain_text("Summer research")
     page.locator("#suggestedTasks [data-act=mail-add]").click()
     expect(page.locator("#myWeekTasks")).to_contain_text("Problem Set 2")
+    today(page)
     expect(page.locator("#focusTask option")).to_have_count(2)
     page.locator("#tools [data-act=settings]").click()
     card.locator("#mailPrivacy summary").click()
@@ -594,8 +731,11 @@ def check_connected(page):
     page.locator("[data-act=mail-remove-account]").click()
     expect(card).to_contain_text("Not connected")
     page.locator("dialog [data-act=close]").click()
-    expect(page.locator("#myWeekTasks")).to_contain_text("Problem Set 2")
+    expect(page.locator("#todayTasks")).to_contain_text("Problem Set 2")
     expect(page.locator("#focusTask option")).to_have_count(2)
+    this_week(page)
+    expect(page.locator("#myWeekTasks")).to_contain_text("Problem Set 2")
+    expect(meeting).to_be_visible()
     expect(meeting).not_to_contain_text("Room change")
     saved = page.evaluate("JSON.stringify([localStorage,sessionStorage])")
     for value in [
@@ -643,6 +783,7 @@ def check_extension(page):
     )
     page.route("**/api/state", show_roster)
     page.reload()
+    this_week(page)
     advance = page.locator(".pager [data-act=next]:visible").first
     advance.click()
     advance.click()
@@ -666,7 +807,13 @@ def check_extension(page):
     page.locator("dialog [data-act=mail-add]").click()
     expect(page.locator("#myWeekTasks .mine")).to_have_count(1)
     expect(page.locator("#myWeekTasks")).to_contain_text("Problem Set 3")
+    today(page)
+    expect(page.locator("#focusTask")).to_contain_text("Problem Set 2")
+    expect(page.locator("#focusTask")).not_to_contain_text("Problem Set 3")
+    campus_time(page, "2027-02-02T17:00:00Z")
     expect(page.locator("#focusTask option")).to_have_count(2)
+    expect(page.locator("#focusTask")).to_contain_text("Problem Set 3")
+    expect(page.locator("#focusTask")).not_to_contain_text("Problem Set 2")
     page.unroute("**/api/state", show_roster)
     print(
         "Verified competing weeks and explicit deadline at",
@@ -690,32 +837,53 @@ def main():
                 errors.append("Unexpected non-local request")
                 route.abort()
 
+        @contextmanager
+        def isolated_page(width):
+            # Playwright's clock is shared by all tabs in a browser context.
+            context = browser.new_context(
+                viewport={"width": width, "height": 850},
+                has_touch=width < 500,
+                timezone_id="UTC",
+            )
+            context.on("weberror", lambda e: errors.append(str(e.error)))
+            context.route("**/*", local_only)
+            try:
+                yield context.new_page()
+            finally:
+                context.close()
+
         for width in (1280, 390):
+            focus = home / ("focus-" + str(width))
+            focus.mkdir()
+            with running(focus):
+                with isolated_page(width) as page:
+                    check_seasons(page)
+                with isolated_page(width) as page:
+                    check_background_timer(page)
+            print(
+                "Verified seasons, saved week and background timer at",
+                width,
+                flush=True,
+            )
             folder = home / str(width)
             folder.mkdir()
-            with running(folder):
-                context = browser.new_context(
-                    viewport={"width": width, "height": 850}, has_touch=width < 500
-                )
-                context.on("weberror", lambda e: errors.append(str(e.error)))
-                page = context.new_page()
-                context.route("**/*", local_only)
-                check_school(page)
-                print("Verified Quercus recovery at", width, flush=True)
-                check_mail(page)
-            with running(folder):
-                check_restart(page)
+            with isolated_page(width) as page:
+                with running(folder):
+                    check_school(page)
+                    print("Verified Quercus recovery at", width, flush=True)
+                    check_mail(page)
+                with running(folder):
+                    check_restart(page)
             files = home / ("folder-" + str(width))
             files.mkdir()
             (files / "folder-fixture").touch()
-            with running(files, outlook=True):
+            with running(files, outlook=True), isolated_page(width) as page:
                 check_folder(page, files)
             mock = home / ("outlook-" + str(width))
             mock.mkdir()
-            with running(mock, outlook=True):
+            with running(mock, outlook=True), isolated_page(width) as page:
                 check_connected(page)
                 check_extension(page)
-            context.close()
             print("Verified restart and timer history at", width, flush=True)
         browser.close()
         assert not errors, errors

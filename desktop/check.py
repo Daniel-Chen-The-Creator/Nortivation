@@ -190,6 +190,7 @@ def check(path, home):
         for route in (
             "/",
             "/styles.css",
+            "/today.css",
             "/app.js",
             "/icons.js",
             "/brief.js",
@@ -204,9 +205,17 @@ def check(path, home):
             "/mark.svg",
             "/inter.woff2",
             "/ridge.svg",
+            "/focus-spring.webp",
+            "/focus-summer.webp",
+            "/focus-autumn.webp",
+            "/focus-winter.webp",
             "/template.csv",
         ):
-            assert request(route, json_response=False), route
+            data = request(route, json_response=False)
+            assert data, route
+            if route.endswith((".css", ".webp")):
+                source = ROOT / "nortivation/web" / route[1:]
+                assert data == source.read_bytes(), route
         request("/api/zone", {"zone": "America/Vancouver"})
         request("/api/zone", {"zone": "America/Toronto"})
         preview()

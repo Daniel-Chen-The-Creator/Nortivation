@@ -15,6 +15,7 @@ const esc = (s) =>
 const days = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split(
   " ",
 );
+const uiText = (en, zh) => (navigator.language.startsWith("zh") ? zh : en);
 const pad = (n) => String(n).padStart(2, "0");
 const iso = (d) => d.toISOString().slice(0, 10);
 const plus = (s, n) => iso(new Date(Date.parse(s) + n * 86400000));
@@ -37,7 +38,7 @@ const button = (
 const link = (url, title) =>
   `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${title} ${icon("external")}</a>`;
 let s,
-  view = "calendar",
+  view = "home",
   mode = matchMedia("(max-width: 620px)").matches ? "agenda" : "week",
   filter = "Open",
   search = "",
@@ -120,9 +121,7 @@ const coach = createCoach({
     if (s.focus.active) return toast("Finish the current timer first.");
     await changeTimer("start", { task: id, week: monday(today) });
     selected = today;
-    view = "calendar";
-    render();
-    $("#focusTask")?.scrollIntoView({ block: "center" });
+    showTimer();
   },
   jump: () => {
     selected = today;
@@ -219,12 +218,7 @@ async function refresh(force = true) {
   if (!s) {
     s = live;
     clock();
-    selected = s.term && !semester(monday(today)) ? s.term.start : today;
-    if (
-      sessionStorage.weekDate &&
-      /^\d{4}-\d\d-\d\d$/.test(sessionStorage.weekDate)
-    )
-      selected = sessionStorage.weekDate;
+    selected = today;
   }
   s = live;
   const panel = dialog.open && dialog.querySelector(".settings .schoolPanel");
@@ -522,13 +516,15 @@ function weeklyBoard(w) {
         saved ? "Regenerate plan" : "Generate plan",
         "primary",
       );
-  const collapsed = localStorage.planCollapsed === "1";
+  const collapsed =
+    localStorage.planCollapsed === "1" ||
+    (!saved && localStorage.planCollapsed !== "0");
   return `<div class="planTop row between wrap">
  <div class="row wrap planTitle"><h2 class="row">${icon("plan")}Study plan</h2>
  <div class="row weekPicker">${button("planBack", "left", "", "outline", "", "Previous plan week")}
  <label>Starting<input type="date" id="planDate" aria-label="Choose any date for the study week" min="1970-01-01" max="2099-12-31" value="${w}"></label>
  ${button("planForward", "right", "", "outline", "", "Next plan week")}</div></div>
- <div class="row planButtons">${action}<button type="button" data-act="collapsePlan" aria-label="${collapsed ? "Expand" : "Collapse"} study plan" aria-expanded="${!collapsed}" class="foldPlan">${icon("right")}</button></div></div>
+ <div class="row planButtons">${button("plan", "plan", uiText("AI planner", "AI 学习计划"), "text")}${action}<button type="button" data-act="collapsePlan" aria-label="${collapsed ? "Expand" : "Collapse"} study plan" aria-expanded="${!collapsed}" class="foldPlan">${icon("right")}</button></div></div>
  <div class="planBody" ${collapsed ? "hidden" : ""}>
  <div class="planNote row between wrap"><span>${esc(spanText(w))}${!past && saved ? " · Saved locally" : ""}</span><span>${hint}</span></div>
  ${extra ? `<div class="needsTime"><b>${planDuration(extra)} still to schedule</b><span>${missing.map((t) => `<button data-act="task" data-id="${esc(t.id)}">${esc(t.title)} · ${planDuration(t.minutes)}${t.late ? " (overdue)" : ""}</button>`).join(" ")}${missing.some((t) => t.late) ? " Review overdue deadlines." : saved ? " Adjust availability or regenerate." : ""}</span></div>` : ""}
@@ -586,13 +582,6 @@ function schedule(day) {
 function overview(w) {
   const todo = weekTasks(w),
     done = todo.filter((t) => t.done).length;
-  const progress = todo.length ? (done / todo.length) * 100 : 0;
-  const prev = $("#quickTitle")?.value || "";
-  const top = `<div class="row wrap weeklyTop"><h2 class="row">${icon("tasks")}Weekly to-do</h2>${weekSwitch(w)}<span class="counter">${done} of ${todo.length} done</span></div>
- <div class="progress" role="progressbar" aria-label="Weekly completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress)}"><div style="width:${progress}%"></div></div>`;
-  $("#side").innerHTML = `<section class="card weekly">${top}
- <div class="weeklist">${todo.length ? todo.map((t) => taskRow(t, true)).join("") : `<div class="blankWeek"><div class="emptyCheck">${icon("check")}</div><div><b>No tasks this week</b><span>Add a goal below or pick a suggestion under Study plan.</span></div></div>`}</div>
- <form id="quick" data-week="${w}"><input id="quickTitle" aria-label="Weekly goal" name="title" maxlength="200" required placeholder="Add a goal for this week…" value="${esc(prev)}"><button class="primary">${icon("plus")}Add</button></form></section>`;
   const week = days.map((_, i) => plus(w, i));
   const countTime = (list) =>
     list.reduce((n, m) => n + minutes(m.end) - minutes(m.start), 0);
@@ -654,8 +643,8 @@ function weekShelf(w) {
   const recommendations = mail.suggestions(w, weekSuggestions(w)),
     mine = weekTasks(w);
   if (!$("#weekShelf")) {
-    $("#weekPlanner").insertAdjacentHTML(
-      "afterend",
+    $("#assignmentTools").insertAdjacentHTML(
+      "afterbegin",
       `<section class="card" id="weekShelf" aria-label="Weekly tasks">
     <section aria-labelledby="recTitle">
       <div class="pickHead row between wrap"><h3 id="recTitle" class="row">${icon("plan")}<span id="recLabel">Quercus suggestions</span> <small id="recCount"></small></h3><span id="recWeek"></span></div>
@@ -663,37 +652,31 @@ function weekShelf(w) {
     </section>
     <section aria-labelledby="myWeekTitle">
       <div class="pickHead row between wrap"><h3 id="myWeekTitle" class="row">${icon("tasks")}My tasks <small id="myCount"></small></h3>
-        <form id="weekAdd"><input name="title" aria-label="Add a task to this week" placeholder="Add a task for this week…" required maxlength="200" autocomplete="off"><button class="primary" aria-label="Add to this week">${icon("plus")}Add</button></form>
       </div>
       <div id="myWeekTasks" class="pickList"></div>
     </section></section>`,
     );
   }
-  const form = $("#weekAdd");
-  const newWeek = form.dataset.week !== w;
-  form.dataset.week = w;
+  const shelf = $("#weekShelf");
+  const newWeek = shelf.dataset.week !== w;
+  shelf.dataset.week = w;
+  $("#recTitle").parentElement.parentElement.hidden = !recommendations.length;
   $("#recWeek").textContent = spanText(w);
   $("#recLabel").textContent = mail.hasMail()
     ? "Study suggestions"
     : "Quercus suggestions";
   $("#recCount").textContent = recommendations.length;
   $("#myCount").textContent = mine.length;
-  const empty = mail.hasMail()
-    ? `No other suggestions this week. ${button("mail-review", "", "Review course mail", "text")}`
-    : !s.canvas
-      ? `Connect Quercus for assignment suggestions. ${button("settings", "", "Settings", "text")}`
-      : s.error
-        ? "Check the latest sync message in Settings."
-        : mine.some((t) => t.source === "Canvas")
-          ? "No more suggestions for this week."
-          : "No matching Quercus assignments this week.";
   for (const [el, list, isSuggestion, msg] of [
-    [$("#suggestedTasks"), recommendations, true, empty],
+    [$("#suggestedTasks"), recommendations, true, ""],
     [
       $("#myWeekTasks"),
       mine,
       false,
-      "Click a suggestion or add a task to get started.",
+      uiText(
+        "Use Add task to get started.",
+        "点击上方的「添加」开始记录任务。",
+      ),
     ],
   ]) {
     const content =
@@ -787,7 +770,21 @@ function focusPicker() {
   draw();
   input.focus();
 }
+function showTimer() {
+  view = "home";
+  render();
+  $("#timer").scrollIntoView({ block: "nearest" });
+}
 function focusPanel() {
+  if (view !== "home") return;
+  const month = Number(today.slice(5, 7));
+  $("#timer").dataset.season = [
+    "winter",
+    "spring",
+    "summer",
+    "autumn",
+    "winter",
+  ][Math.floor(month / 3)];
   const a = s.focus.active,
     running = a?.since != null;
   const current = weekTasks(monday(selected)).filter((t) => !t.done);
@@ -810,7 +807,7 @@ function focusPanel() {
   tick();
 }
 function tick() {
-  if (!s || !$("#digits")) return;
+  if (!s || (!$("#digits") && !$("#weekTime") && !$("#results"))) return;
   const a = s.focus.active,
     stamp = Date.now();
   let session = 0,
@@ -932,9 +929,7 @@ function setupCourses() {
     $("#content").insertAdjacentHTML(
       "afterend",
       `<section id="assignmentTools" aria-label="Assignments and courses">
- <section class="card assignmentCard" aria-labelledby="addHeading">
- <div class="eyebrow">${icon("tasks")}NEXT UP</div>
- <h2 id="addHeading">Add an assignment</h2>
+ <details class="card assignmentCard"><summary id="addHeading">${uiText("Add a course assignment", "添加课程作业")}</summary>
  <form id="assignmentForm">
  <div class="fieldGroup"><div class="row between"><label for="assignCourse">Course</label>${button("newCourse", "plus", "New course", "text")}</div><select id="assignCourse" name="course"></select></div>
  <label>Assignment name<input type="text" required id="assignTitle" name="title" maxlength="200" autocomplete="off" placeholder="e.g. Problem set 2"></label>
@@ -942,7 +937,7 @@ function setupCourses() {
  ${effortFields({ estimatedHours: 2 })}
  <button class="primary">${icon("plus")}Add assignment</button>
  </form>
- </section>
+ </details>
  <section class="card coursesCard" aria-labelledby="myCourses">
  <div class="row between"><h2 id="myCourses">Your courses</h2><span id="courseCount"></span></div>
  <div id="courseList"></div>
@@ -989,6 +984,7 @@ function setupCourses() {
 function openAssignment(name) {
   if (dialog.open) dialog.close();
   if (name != null) chooseCourse(name);
+  $(".assignmentCard").open = true;
   $(".assignmentCard").scrollIntoView({ block: "nearest" });
   $("#assignTitle").focus({ preventScroll: true });
 }
@@ -1056,91 +1052,191 @@ async function submitAssignment(form, fields) {
   );
 }
 
-function render() {
-  sessionStorage.weekDate = selected;
-  const count = s.alerts.filter((a) => !a.read).length + mail.count();
-  const focused = document.activeElement,
-    quickActive = focused?.id === "quickTitle";
-  const weekScroll = $(".weeklist")?.scrollTop || 0;
-  $("#nav").innerHTML = [
-    ["calendar", "Calendar"],
-    ["tasks", "Tasks"],
-    ["plan", "AI planner"],
-  ]
-    .map(([v, title]) => button(v, v, title, view === v ? "active" : ""))
+// Today always uses the campus clock, even while a different week is bookmarked.
+function todayHeading() {
+  const month = Number(today.slice(5, 7));
+  const day = Number(today.slice(-2));
+  return `${uiText(pretty(today, { month: "long", day: "numeric" }), month + "月" + day + "日")} <span>${uiText(days[index(today)], "星期" + "一二三四五六日"[index(today)])}</span>`;
+}
+
+function homeAgenda() {
+  const items = schedule(today).filter((m) => !m.task?.done);
+  const time = now.slice(-5);
+  const live = items.filter((m) => m.end > time);
+  const past = items.filter((m) => m.end <= time);
+  const rows = live
+    .map((m, i) => {
+      const soon = minutes(m.start) - minutes(time);
+      const caption =
+        soon <= 0
+          ? uiText("Now", "进行中")
+          : i === 0
+            ? uiText("Next up", "接下来")
+            : "";
+      const note =
+        m.notes?.find((n) => markerStyle(n) === "change") || m.notes?.[0];
+      const info =
+        note && !note.review && !note.stale && markerStyle(note) === "change";
+      const place = info ? uiText("See update", "查看变更") : m.room;
+      return `<div class="dayItem">
+      <button class="dayLine ${m.task ? "personal" : hue(m.code)}" data-act="${m.task ? "task" : "meeting"}" data-id="${esc(m.task?.id ?? m.i)}" data-date="${today}">
+      <span class="dayTime"><b>${m.start}</b><small>${m.end}</small></span>
+      <span class="dayClass"><b>${esc(m.task?.title || m.code)}</b><small>${esc(m.task?.course || m.section || uiText("Class", "课程"))}</small></span>
+      <span class="dayLocation">${place && !info ? icon("pin") : ""}${esc(place)}${badge(m.notes || [])}</span>
+      </button>
+      ${caption ? `<span class="nextLabel">${caption}${soon > 0 && soon < 60 ? uiText(" · in " + soon + " min", " · " + soon + " 分钟后") : ""}</span>` : ""}
+      ${note ? `<button class="dayChange ${markerStyle(note)}" data-act="${note.mail ? "mail-detail" : "notice"}" data-id="${esc(note.id)}">${icon("bell")}<span>${esc(note.stale || note.review ? markerName(note) : note.excerpt || note.title || note.kind)}</span>${icon("right")}</button>` : ""}
+    </div>`;
+    })
     .join("");
+  const setup = !s.term?.meetings.length
+    ? `<div class="daySetup"><p>${uiText("See your classes and room changes here.", "添加课表后，这里会显示上课时间和教室变更。")}</p><div class="row wrap">${button("import", "upload", uiText("Import timetable", "导入课表"), "soft")}${button("edit", "edit", uiText("Enter classes", "手动添加课程"), "text")}</div></div>`
+    : "";
+  return `<section class="card dayCard" aria-labelledby="agendaTitle">
+  <div class="row between"><h2 id="agendaTitle">${uiText("Today’s schedule", "今日安排")}</h2>${button("calendar", "right", uiText("View week", "本周课表"), "dayLink", "current")}</div>
+  ${noteChips(today)}
+  ${rows || setup ? "" : `<p class="dayEmpty">${past.length ? uiText("That’s everything for today.", "今天的安排已结束。") : uiText("No classes or study blocks today.", "今天没有课程或学习安排。")}</p>`}
+  ${rows}${setup}
+  ${past.length ? `<details id="earlier" ${$("#earlier")?.open ? "open" : ""}><summary>${uiText("Earlier today", "今天早些时候")} (${past.length})</summary>${past.map(agendaItem).join("")}</details>` : ""}</section>`;
+}
+
+function homeTasks(w) {
+  const items = weekTasks(w);
+  const finished = items.filter((t) => t.done);
+  const pending = items
+    .filter((t) => !t.done)
+    .sort((a, b) => (a.due || Infinity) - (b.due || Infinity));
+  const due = pending.filter((t) => t.due && dueDay(t) <= today);
+  const later = pending.slice(due.length);
+  const numerator = finished.length,
+    total = items.length;
+  const progress = total ? Math.round((100 * numerator) / total) : 0;
+  const action = pending[0];
+  const group = (title, list) =>
+    list.length
+      ? `<section class="dayGroup"><h3>${title}</h3>${list.map((t) => taskRow(t, true, t === action)).join("")}</section>`
+      : "";
+  const count = mail.suggestions(w, weekSuggestions(w)).length;
+  const hasOverdue = due.some((t) => t.due < Date.now() / 1000);
+  return `<section class="card dayCard" id="todayTasks" aria-labelledby="dayTaskTitle">
+    <div class="row between wrap"><h2 id="dayTaskTitle">${uiText("This week’s tasks", "本周待办")}</h2>
+    ${total ? `<span class="doneRing"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="${progress} 100"/></svg>${uiText(numerator + " of " + total + " done", "已完成 " + numerator + "/" + total)}</span>` : ""}</div>
+    <div id="todayOpen">
+    ${group(hasOverdue ? uiText("Due or overdue", "今日截止或已逾期") : uiText("Due today", "今天截止"), due)}
+    ${group(uiText("Up next", "接下来"), later.slice(0, Math.max(2, 4 - due.length)))}
+    ${!pending.length ? `<p class="dayEmpty">${total ? uiText("You’ve finished this week’s tasks.", "本周待办已全部完成。") : uiText("Nothing on your list yet. Use Add task to get started.", "暂无待办。点击上方的「添加」即可开始。")}</p>` : ""}
+    </div>
+    ${later.length > Math.max(2, 4 - due.length) ? button("calendar", "right", uiText("See remaining tasks", "查看本周剩余任务"), "dayLink", "current") : ""}
+    ${count ? button("calendar", "plan", uiText("Review suggestions", "查看学习建议") + " (" + count + ")", "daySuggestion", "suggestions") : ""}
+    <div class="dayFoot"><details id="doneToday" ${$("#doneToday")?.open ? "open" : ""}><summary>${uiText("Completed", "已完成")} (${numerator})</summary>${finished.map((t) => taskRow(t, true)).join("") || `<p class="dayEmpty">${uiText("No completed tasks this week.", "本周还没有完成的任务。")}</p>`}</details>
+    ${button("tasks", "right", uiText("All tasks", "全部任务"), "dayLink", "all")}</div>
+  </section>`;
+}
+
+function navigation() {
+  const current = view === "plan" ? "tasks" : view;
+  $("#nav").innerHTML = [
+    ["home", uiText("Today", "今天")],
+    ["calendar", uiText("This week", "本周")],
+    ["tasks", uiText("Tasks", "任务")],
+  ]
+    .map(([v, title]) => button(v, v, title, current === v ? "active" : ""))
+    .join("");
+  $("#nav .active").setAttribute("aria-current", "page");
+  const count = s.alerts.filter((a) => !a.read).length + mail.count();
   $("#tools").innerHTML =
-    (schoolBlocked(s.developer)
-      ? ""
-      : button(
-          "sync",
-          "sync",
-          "",
-          "square " + (s.syncing ? "spin" : ""),
-          "",
-          s.syncing ? "Syncing…" : "Sync now",
-        )) +
     button(
       "alerts",
       "bell",
       "",
       "square " + (count ? "unread" : ""),
       "",
-      "Notifications",
+      uiText("Notifications", "通知"),
     ) +
-    button("settings", "settings", "", "square", "", "Settings") +
-    button("account", "", s.identity ? "My account" : "Sign in", "account");
+    button(
+      "settings",
+      "settings",
+      "",
+      "square",
+      "",
+      uiText("Settings", "设置"),
+    );
+}
+
+function render() {
+  const home = view === "home",
+    calendarView = view === "calendar";
+  if (home) selected = today;
+  if (calendarView) sessionStorage.weekDate = selected;
+  document.body.dataset.view = view;
+  navigation();
   const warning = schoolWarning();
   $("#banner").innerHTML =
     assistant.banner(s.software) +
-    (view === "calendar" ? coach.intro() : "") +
+    (view === "plan" ? coach.intro() : "") +
     warning +
     [warning ? "" : s.error, s.mailError]
       .filter(Boolean)
       .map((e) => '<div class="error">' + esc(e) + "</div>")
       .join("");
-  const start = monday(selected),
-    calendarView = view === "calendar";
-  const pager = `<div class="row pager">${button("prev", "left", "", "square", "", "Previous week")}${button("next", "right", "", "square", "", "Next week")}${button("today", "", "Today", "outline")}</div>`;
+  const start = monday(selected);
+  const pager = `<div class="row pager">${button("prev", "left", "", "square", "", "Previous week")}${button("next", "right", "", "square", "", "Next week")}${button("today", "", uiText("Today", "今天"), "outline")}</div>`;
+  const title = home
+    ? todayHeading()
+    : calendarView
+      ? spanText(start)
+      : view === "tasks"
+        ? uiText("Tasks", "任务")
+        : uiText("AI planner", "AI 学习计划");
+  const secondary = calendarView
+    ? button("import", "upload", uiText("Import", "导入课表"), "outline")
+    : view === "tasks"
+      ? button("plan", "plan", uiText("AI planner", "AI 学习计划"), "outline")
+      : view === "plan"
+        ? button("tasks", "left", uiText("Tasks", "任务"), "outline")
+        : "";
   $("#top").innerHTML =
-    `<div class="row heading"><h1>${calendarView ? spanText(start) : view === "tasks" ? "Tasks" : "AI planner"}</h1>${calendarView ? pager : ""}</div><div class="row actions">${calendarView ? button("import", "upload", "Upload PDF", "outline") : ""}${button("addTask", "plus", "Add task", "primary")}</div>`;
+    `<div class="row heading"><h1>${title}</h1>${calendarView ? pager : ""}</div><div class="row actions">${secondary}${button("addTask", "plus", uiText("Add task", "添加"), "primary")}</div>`;
   const content = $("#content");
   const scroll = $(".board")?.scrollLeft || 0,
     vertical = $(".board")?.scrollTop || 0;
-  $(".layout").classList.toggle("dashboard", calendarView);
-  if (!$("#metrics"))
-    $("aside").insertAdjacentHTML(
-      "afterend",
-      '<section id="metrics" class="card" aria-label="Week summary"></section>',
-    );
+  $(".layout").className =
+    "layout " +
+    (calendarView ? "dashboard" : home ? "homeLayout" : "singleView");
+  $("#timer").hidden = !home;
+  $("#side").innerHTML = home ? homeTasks(start) : "";
+  if (home) {
+    content.innerHTML = homeAgenda();
+    focusPanel();
+    return;
+  }
+  $("#timer").replaceChildren();
   if (calendarView) {
-    if (!$("#weekPlanner"))
-      $("#metrics").insertAdjacentHTML(
+    if (!$("#metrics"))
+      $("aside").insertAdjacentHTML(
         "afterend",
-        '<section id="weekPlanner" aria-label="Weekly study plan" class="card"></section>',
+        '<section id="metrics" class="card" aria-label="Week summary"></section><section id="weekPlanner" aria-label="Weekly study plan" class="card"></section>',
       );
     overview(start);
     $("#weekPlanner").innerHTML = weeklyBoard(start);
-    weekShelf(start);
     setupCourses();
-    $(".weeklist").scrollTop = weekScroll;
-    if (quickActive) $("#quickTitle").focus({ preventScroll: true });
-  } else $("#side").innerHTML = "";
-  const title = `<div class="calTitle row between wrap"><h2 class="row">${icon("calendar")}Weekly calendar</h2><small class="tip">${mode === "week" ? "Click any empty time to add a task." : "Choose + next to a day to add a task."}</small><div class="row"><small>${esc(s.zone.replace("America/", "").replaceAll("_", " "))}</small><div class="switch">${button("week", "grid", "Week", mode === "week" ? "on" : "")}${button("agenda", "list", "Agenda", mode === "agenda" ? "on" : "")}</div></div>${button("goAssignment", "plus", "Add assignment", "mobileAssignment soft")}</div>`;
-  content.innerHTML = calendarView
-    ? (s.term?.meetings.length ? "" : uploadArea("inlineFile")) +
-      title +
+    weekShelf(start);
+    const weekTitle = `<div class="calTitle row between wrap"><h2 class="row">${icon("calendar")}${uiText("Weekly calendar", "本周课表")}</h2><div class="row wrap">${weekSwitch(start)}<div class="switch">${["week", "agenda"].map((m) => button(m, m === "week" ? "grid" : "list", m === "week" ? uiText("Week", "周历") : uiText("Agenda", "列表"), m === mode ? "on" : "")).join("")}</div></div></div>`;
+    content.innerHTML =
+      (s.term?.meetings.length ? "" : uploadArea("inlineFile")) +
+      weekTitle +
       updatesStrip(start) +
-      calendar(start)
-    : view === "tasks"
-      ? taskPage()
-      : coach.dashboard() + study();
-  if (view === "plan") coach.hydrate();
-  if ($(".board")) {
-    $(".board").scrollLeft = scroll;
-    $(".board").scrollTop = vertical;
+      calendar(start);
+    if ($(".board")) {
+      $(".board").scrollLeft = scroll;
+      $(".board").scrollTop = vertical;
+    }
+  } else {
+    content.innerHTML =
+      view === "tasks" ? taskPage() : coach.dashboard() + study();
+    if (view === "plan") coach.hydrate();
   }
-  focusPanel();
+  tick();
 }
 
 function lanes(events) {
@@ -1404,7 +1500,7 @@ function agendaItem(m) {
     return `<button data-act="task" data-id="${m.task.id}" class="agendaItem personal ${m.task.done ? "finished" : ""}"><b>${m.start} – ${m.end}</b> ${esc(m.task.title)}</button>`;
   return `<button data-act="meeting" data-id="${m.i}" data-date="${m.dayKey}" class="agendaItem ${hue(m.code)}">${badge(m.notes || [])}<b>${m.start} – ${m.end}</b> ${esc([m.code, m.section, m.room].join(" · "))}</button>`;
 }
-function taskRow(t, compact = false) {
+function taskRow(t, compact = false, first = false) {
   const d = dueDay(t),
     late = t.due && t.due < Date.now() / 1000 && !t.done;
   const label = !d
@@ -1416,7 +1512,21 @@ function taskRow(t, compact = false) {
   const timed = t.block
     ? pretty(t.block.day) + " · " + t.block.start + "–" + t.block.end
     : "";
-  return `<div class="taskRow ${compact ? "compact" : ""} ${hue(t.course)} ${t.done ? "finished" : ""}"><button class="check" type="button" data-act="toggle" data-id="${t.id}" aria-label="${t.done ? "Reopen" : "Complete"} ${esc(t.title)}" ${t.submitted ? "disabled" : ""}>${t.done ? icon("check") : ""}</button><button type="button" data-act="task" data-id="${t.id}" class="taskMeta"><b>${esc(t.title)}</b><span><em>${esc(t.course)}</em><small class="${late || d === today ? "hot" : ""}">${timed}${!t.due && t.source === "Canvas" ? "No deadline" : ""}${timed && label ? " · " : ""}${late ? "Overdue · " : label ? "Due " : ""}${label}</small>${t.submissionStatus ? `<small class="rank ${t.submissionStatus === "Missing" ? "urgent" : ""}">${esc(t.submissionStatus)}</small>` : ""}${t.estimatedHours ? `<small>${esc(t.estimatedHours)}h est.</small>` : ""}${t.priority && t.priority !== "Normal" ? `<small class="rank ${t.priority === "High" ? "urgent" : ""}">${esc(t.priority)}</small>` : ""}</span></button><small data-spent="${t.id}"></small>${
+  if (compact) {
+    const when = late
+      ? uiText("Overdue", "已逾期") + " · " + label
+      : d === today
+        ? local(t.due).slice(-5)
+        : d === plus(today, 1)
+          ? uiText("Tomorrow", "明天") + " " + local(t.due).slice(-5)
+          : label || timed;
+    return `<div class="taskRow ${t.done ? "finished" : ""}">
+    <button class="check" type="button" data-act="toggle" data-id="${esc(t.id)}" aria-label="${t.done ? uiText("Reopen", "重新打开") : uiText("Complete", "完成")} ${esc(t.title)}" ${t.submitted ? "disabled" : ""}>${t.done ? icon("check") : ""}</button>
+    <button type="button" data-act="task" data-id="${esc(t.id)}" class="taskMeta"><b>${esc(t.title)}</b><span>${esc(t.course)}${when ? ` · <small class="${late || d === today ? "hot" : ""}">${esc(when)}</small>` : ""}</span></button>
+    ${first && !s.focus.active ? button("focusRow", "play", uiText("Focus", "开始专注"), "soft", t.id, uiText("Start timer for ", "开始专注 · ") + t.title) : ""}
+    </div>`;
+  }
+  return `<div class="taskRow ${hue(t.course)} ${t.done ? "finished" : ""}"><button class="check" type="button" data-act="toggle" data-id="${t.id}" aria-label="${t.done ? "Reopen" : "Complete"} ${esc(t.title)}" ${t.submitted ? "disabled" : ""}>${t.done ? icon("check") : ""}</button><button type="button" data-act="task" data-id="${t.id}" class="taskMeta"><b>${esc(t.title)}</b><span><em>${esc(t.course)}</em><small class="${late || d === today ? "hot" : ""}">${timed}${!t.due && t.source === "Canvas" ? "No deadline" : ""}${timed && label ? " · " : ""}${late ? "Overdue · " : label ? "Due " : ""}${label}</small>${t.submissionStatus ? `<small class="rank ${t.submissionStatus === "Missing" ? "urgent" : ""}">${esc(t.submissionStatus)}</small>` : ""}${t.estimatedHours ? `<small>${esc(t.estimatedHours)}h est.</small>` : ""}${t.priority && t.priority !== "Normal" ? `<small class="rank ${t.priority === "High" ? "urgent" : ""}">${esc(t.priority)}</small>` : ""}</span></button><small data-spent="${t.id}"></small>${
     t.done
       ? ""
       : withinWeek(t, monday(selected)) || s.focus.active?.task === t.id
@@ -1472,7 +1582,9 @@ function modal(title, html, wide = false) {
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
 }
-function taskForm(t, day = selected, time = "09:00") {
+function taskForm(t, day, time = "09:00") {
+  const scheduled = !!day;
+  day ||= selected;
   const active = s.focus.active,
     same = t && active?.task === t.id,
     running = same && active.since != null;
@@ -1507,10 +1619,11 @@ function taskForm(t, day = selected, time = "09:00") {
     start: time,
     end: clockValue(Math.min(1439, minutes(time) + 60)),
   };
-  const checked = !t || t.block;
+  const checked = t ? !!t.block : scheduled;
   modal(
     t ? "Edit task" : "Add a task",
     `<form id="taskForm" data-id="${t?.id || ""}"><label>Task name<input name="title" required maxlength="200" autofocus placeholder="e.g. Finish problem set 3" value="${esc(t?.title)}"></label>
+ ${!t && !checked ? `<details class="taskOptions"><summary>${uiText("Course, deadline and schedule", "课程、截止日期与日程")}</summary>` : ""}
  <label>Course or category<input name="course" list="courses" maxlength="60" value="${esc(t?.course)}" placeholder="Personal"><datalist id="courses">${s.courses
    .map((x) => x.name)
    .map((c) => `<option value="${esc(c)}">`)
@@ -1519,6 +1632,7 @@ function taskForm(t, day = selected, time = "09:00") {
  <label class="row"><input type="checkbox" id="book" ${checked ? "checked" : ""}>Show on calendar</label>
  <fieldset id="schedule" ${checked ? "" : "hidden disabled"}><label>Date<input type="date" name="day" required value="${block.day}"></label><label>Start<input type="time" name="start" required value="${block.start}"></label><label>End<input type="time" name="end" required value="${block.end}"></label></fieldset>
  <label>Deadline (optional) · ${esc(s.zone)}<input name="due" type="datetime-local" value="${t?.due ? local(t.due) : ""}"></label>
+ ${!t && !checked ? "</details>" : ""}
  <div class="row between wrap">${clockControl}${t ? button("delete", "trash", "Delete", "danger", t.id) : "<span></span>"}<button class="primary">Save task</button></div></form>`,
   );
 }
@@ -1532,7 +1646,7 @@ function schoolBlocked(d) {
 }
 let changingSchoolSync = "";
 const schoolChoice = () => (s.developer ? s.developer.macSync : s.schoolSync);
-const schoolText = (en, zh) => (navigator.language.startsWith("zh") ? zh : en);
+const schoolText = uiText;
 function savedSchoolControls(choice, waiting, error) {
   const t = schoolText;
   const personal = !!s.developer;
@@ -2108,6 +2222,7 @@ function settings(showSchool = false) {
   modal(
     "Settings",
     `<div class="settings">${first ? schoolStatus() : ""}<label>Campus time zone<select id="zone">${zones.map((z) => `<option ${z === s.zone ? "selected" : ""}>${z}</option>`).join("")}</select></label>
+ <div class="row wrap">${button("account", "", s.identity ? uiText("My account", "我的账户") : uiText("Sign in", "登录"), "outline")}</div>
  ${assistant.updateSummary(s.software)}
  ${reminderSettings()}
  ${first ? "" : schoolStatus()}
@@ -2443,9 +2558,29 @@ async function act(b) {
   if (a.startsWith("mail-")) return mail.act(a.slice(5), id, b);
   if (a.startsWith("coach-")) return coach.act(a.slice(6), id, b);
   if (a.startsWith("brief-")) return assistant.act(a.slice(6), id);
-  if (["calendar", "tasks", "plan"].includes(a)) {
+  if (["home", "calendar", "tasks", "plan"].includes(a)) {
+    if (dialog.open) dialog.close();
+    if (a === "calendar") {
+      const stored = sessionStorage.weekDate;
+      selected =
+        !id &&
+        /^\d{4}-\d\d-\d\d$/.test(stored) &&
+        stored >= "1970-01-01" &&
+        stored <= "2099-12-31" &&
+        Number.isFinite(Date.parse(stored)) &&
+        iso(new Date(stored)) === stored
+          ? stored
+          : today;
+    } else selected = today;
+    if (a === "tasks" && id === "all") {
+      filter = "Open";
+      search = "";
+    }
     view = a;
     render();
+    if (id === "suggestions")
+      $("#weekShelf").scrollIntoView({ block: "center" });
+    else window.scrollTo(0, 0);
     return;
   }
   if (["chooseCourse", "renameCourse", "removeCourse"].includes(a))
@@ -2453,6 +2588,7 @@ async function act(b) {
   if (a === "termDates" || a === "changePeriod")
     return termDates(a === "changePeriod");
   if (a === "goTerm") {
+    view = "calendar";
     selected = id;
     dialog.close();
     return render();
@@ -2489,7 +2625,6 @@ async function act(b) {
     return toast("Upcoming study blocks cleared.");
   }
   if (a === "limits") return availability();
-  if (a === "goAssignment") return openAssignment(id || undefined);
   if (a === "newCourse") {
     $(".coursesCard").scrollIntoView({ block: "nearest" });
     return $("#courseName").focus({ preventScroll: true });
@@ -2633,13 +2768,16 @@ async function act(b) {
     )
       return;
     dialog.close();
-    if (current?.task === id)
-      return changeTimer(current.since == null ? "resume" : "pause");
+    if (current?.task === id) {
+      await changeTimer(current.since == null ? "resume" : "pause");
+      return showTimer();
+    }
     if (current) {
       await changeTimer("finish");
     }
     await changeTimer("start", { task: id, week: monday(selected) });
-    toast("Timing " + t.title);
+    showTimer();
+    toast(uiText("Timing ", "正在计时 · ") + t.title);
     return;
   }
   if (a === "import") return upload();
@@ -2655,7 +2793,7 @@ async function act(b) {
     return;
   }
   if (a === "addTask") {
-    return taskForm();
+    return taskForm(null, b.closest("dialog") ? selected : undefined);
   }
   if (a === "task") return taskForm(t);
   if (a === "notices") return showNotices(id);
@@ -2977,20 +3115,6 @@ document.addEventListener("submit", async (e) => {
       });
       return studyHistory();
     }
-    if (f.id === "quick" || f.id === "weekAdd") {
-      if (!fields.title.trim())
-        throw Error("Enter a goal to add to this week.");
-      await api("tasks", {
-        title: fields.title.trim(),
-        week: f.dataset.week,
-        course: "Weekly goal",
-      });
-      f.elements.title.value = "";
-      plan = null;
-      await refresh();
-      $("#" + f.id + " input").focus({ preventScroll: true });
-      return toast("Added to your week and Focus timer.");
-    }
     if (f.id === "feedForm") {
       const url = fields.url.trim();
       f.reset();
@@ -3048,8 +3172,10 @@ document.addEventListener("submit", async (e) => {
       fields.week = s.tasks[f.dataset.id]?.week || monday(selected);
       for (const key of ["day", "start", "end"]) delete fields[key];
       await api("tasks" + (f.dataset.id ? "/" + f.dataset.id : ""), fields);
-      if (fields.block) selected = fields.block.day;
-      else if (fields.due) selected = fields.due.slice(0, 10);
+      if (view === "calendar") {
+        if (fields.block) selected = fields.block.day;
+        else if (fields.due) selected = fields.due.slice(0, 10);
+      }
       filter = "Open";
       search = "";
     }

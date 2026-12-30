@@ -78,9 +78,10 @@ For a reproducible test, use a disposable profile with the campus time zone set 
 > ABC123 TUT0101 on Jan 14 moves to BA 1200. Problem Set 2 is now due Jan 15 at 5 pm Toronto time.
 
 1. In **Review**, inspect the room and select **Confirm**. Check the single Thursday class on January 14. Its original room remains SS 101. Friday's second tutorial has no change.
-2. Confirm the problem set with a local deadline of January 15 at 17:00. In the week beginning January 11, check **Study suggestions** below **Study plan**. An unselected item does not appear in the timer.
-3. Choose **Add to this week**, then open **My tasks** and both task pickers in **Focus timer**. Time the task and finish. Use the × in **My tasks** to remove just this week's selection. Reopen the planner. Verify the task and history remain.
-4. Try a notice with no sent time or with an ambiguous section. Use **Notifications → Review** to edit, ignore or undo. Pasting works without Microsoft, a course feed or an AI account. A class marker requires a matching saved occurrence. A dated task can be reviewed without a timetable.
+2. Confirm the problem set with a local deadline of January 15 at 17:00. Open **This week** and go to the week beginning January 11. Find **Study suggestions** beside the calendar, or below it on narrow screens. Choose **Add to this week** and check **My tasks**.
+3. **Today → Focus timer** lists open tasks picked for the current campus week. If January 11 belongs to a different week, first return to the current week in **This week**, then find the problem set in **Tasks** and use **+** to pick it for this week too. Its deadline stays January 15.
+4. Return to **Today** and check both the timer dropdown and search. Time the task and finish. Under **This week → My tasks**, use **×** to remove only the current week's pick. Reopen the planner and verify the task and timer history remain.
+5. Try a notice with no sent time or with an ambiguous section. Use **Notifications → Review** to edit, ignore or undo. Pasting works without Microsoft, a course feed or an AI account. A class marker requires a matching saved occurrence. A dated task can be reviewed without a timetable.
 
 ## Register a desktop public client once
 
@@ -114,7 +115,7 @@ The source launcher reads the checkout's `.env`. A desktop installation reads `~
 
 Open a class badge for its original occurrence and reported change, or use **Notifications → Review**. Filter by course, kind, date or status. **Open in Outlook** appears only when a verified Graph link is available and can be decrypted. A removed message, moved item or expired link does not delete an adopted task. A badge never reschedules or deletes the underlying class. Check the original before acting on a change.
 
-A matching Canvas assignment keeps its school identity and submission status. A disagreement shows both dates and requires a choice. **Keep Quercus** uses the school deadline. **Use the local value above** changes only your planner. **Undo confirmation** leaves later direct task edits alone. A separate weekly choice determines whether the task is shown in that week's timer, even if the actual deadline falls in another week. Local task reminders remain in the app. Existing school reminders use the official Canvas title and date.
+A matching Canvas assignment keeps its school identity and submission status. A disagreement shows both dates and requires a choice. **Keep Quercus** uses the school deadline. **Use the local value above** changes only your planner. **Undo confirmation** leaves later direct task edits alone. Picking an open task for the current campus week makes it available in **Today → Focus timer**, even if the deadline falls in another week. Local task reminders remain in the app. Existing school reminders use the official Canvas title and date.
 
 The optional morning brief appears in **Notifications** at most once per account per campus date, from 07:00 until 13:00 exclusive. It groups today's class changes, deadlines in the next 72 hours, items needing review and opportunities. A connected Inbox waits for a complete successful check during the window. The planner does not deliver a backlog of individual messages when it wakes.
 
