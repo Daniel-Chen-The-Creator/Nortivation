@@ -20,6 +20,8 @@ from starlette.concurrency import run_in_threadpool
 
 from . import (
     briefs,
+    calendar_assist,
+    calendar_link,
     chatgpt,
     coach,
     flow_assist,
@@ -51,6 +53,7 @@ DEV_ISSUES = {
     "Rejected": "Quercus rejected the credential (HTTP 401). Replace it in Settings. Saved tasks kept.",
     "Session ended": "The temporary Quercus session ended. Saved tasks kept.",
     "Keychain unavailable": "Unlock your Mac Keychain and allow access, then choose Sync now. If the entry is missing, replace the credential. Saved tasks kept.",
+    "Account mismatch": "The saved Quercus account has changed. Check the original connection on this Mac. Saved tasks kept.",
 }
 
 
@@ -85,14 +88,24 @@ def is_current(s, source, generation, auth):
 
 
 def school_blocked(s, auth):
+    if conn.school_paused(s):
+        return True
     label = conn.dev_status(auth, now())
     if label in DEV_ISSUES:
-        school_failure(s, label, DEV_ISSUES[label])
+        # Pausing and resuming never resets the school's retry deadline.
+        school_failure(s, label, DEV_ISSUES[label], after=conn.school_retry_after(s))
         return True
     return False
 
 
 def school_error(s, auth, exc):
+    if isinstance(exc, calendar_link.Locked):
+        school_failure(
+            s,
+            "Calendar locked",
+            "Unlock your computer's secure storage, then choose Sync now. Saved tasks kept.",
+        )
+        return
     if isinstance(exc, conn.DevelopmentPaused):
         label = str(exc)
         school_failure(s, label, DEV_ISSUES.get(label, "Check Quercus in Settings."))
@@ -107,7 +120,12 @@ def school_error(s, auth, exc):
         reminders(s)
         school_failure(s, "Rejected", DEV_ISSUES["Rejected"])
         return
-    if status in (400, 401):
+    if not auth and status in (400, 401, 403, 404, 410):
+        label, message = (
+            "Authorization needed",
+            "Check your calendar connection in Settings.",
+        )
+    elif status in (400, 401):
         label, message = (
             "Authorization needed",
             "Reconnect your school account or check the calendar link.",
@@ -151,18 +169,20 @@ def school_error(s, auth, exc):
     )
 
 
-def sync(force_updates=False, *, scheduled=False):
+def sync(force_updates=False, *, scheduled=False, resume_generation=None):
     if not sync_lock.acquire(False):
         return "busy"
     try:
         with db() as s:
+            if resume_generation is not None:
+                set_saved_sync(s, "resume", resume_generation)
             source = conn.source_id(s)
             if not source:
                 return "unconfigured"
             zone = s["zone"]
             auth = s["auth"].get("canvas", {}).copy()
             generation = s.get("schoolGeneration", 0)
-            feed = s.get("calendarUrl") or conn.FEED
+            feed = conn.saved_feed(s)
             if school_blocked(s, auth):
                 return "blocked"
             failure = s.get("schoolFailure", {})
@@ -278,6 +298,7 @@ async def lifespan(app):
     stop.set()
     mail_folder.wake.set()
     mail_sync.shutdown()
+    calendar_assist.shutdown()
     flow_assist.shutdown()
     wake.set()
     updates.request()
@@ -370,14 +391,17 @@ def state():
             ),
             canvas="canvas" in s["auth"],
             developer=developer,
+            schoolSync=None
+            if developer and "canvas" in s["auth"]
+            else standard_sync(s),
             schoolFailure=s.get("schoolFailure"),
             schoolRetryAfter=conn.school_retry_after(s),
             launch="desktop" if getattr(sys, "frozen", False) else "source",
             courseUpdates=updates.public(s),
             software=releases.public(),
             syncedCourses=len(s.get("canvasCourses", [])),
-            feed=bool(conn.FEED or s.get("calendarUrl")),
-            customFeed=bool(s.get("calendarUrl")),
+            feed=bool(conn.saved_feed(s)),
+            customFeed=bool(s.get("calendarLink") or s.get("calendarUrl")),
             canvasHost=conn.CANVAS,
             canCanvas=conn.enabled("canvas"),
             canGmail=all(conn.config("gmail", s).values()),
@@ -680,11 +704,13 @@ def read(data: ReadNotices | None = None):
 def developer_state(s):
     auth = s["auth"].get("canvas", {})
     status = conn.dev_status(auth, now())
-    if status is None and not conn.DEV:
+    if status is None and (not conn.DEV or auth or conn.school_paused(s)):
         return None
     if status == "Connected":
         if s["error"] == DEV_ISSUES["Keychain unavailable"]:
             status = "Keychain unavailable"
+        elif s["error"] == DEV_ISSUES["Account mismatch"]:
+            status = "Account mismatch"
         elif (
             s["error"] == LEGACY_PAUSE
             or s["error"] in DEV_ISSUES.values()
@@ -695,8 +721,12 @@ def developer_state(s):
             )
         ):
             status = "Rechecking"
+    action = conn.mac_sync_action(auth, now())
     return dict(
         enabled=conn.DEV and conn.CANVAS == conn.QUERCUS,
+        macSync=dict(action=action, generation=s.get("schoolGeneration", 0))
+        if action
+        else None,
         restored=bool(
             status in ("Connected", "Rechecking", "Keychain unavailable")
             and not conn.DEV
@@ -707,6 +737,98 @@ def developer_state(s):
         status=status,
         expires=auth.get("expires") if status else None,
         remember=bool(auth.get("remember")),
+    )
+
+
+def standard_sync(s):
+    """No identifying data or private URLs are needed to render Settings."""
+    kind = (
+        "oauth"
+        if "canvas" in s["auth"]
+        else "calendar"
+        if conn.saved_feed(s)
+        else "none"
+    )
+    action = (
+        "connect" if kind == "none" else "resume" if conn.school_paused(s) else "pause"
+    )
+    generation = s.get("schoolGeneration", 0)
+    setup = calendar_assist.current() if kind != "oauth" else None
+    return dict(
+        kind=kind,
+        action=action,
+        generation=generation,
+        assist=kind != "oauth" and calendar_assist.available(),
+        setup=setup if setup and setup["generation"] == generation else None,
+    )
+
+
+def set_saved_sync(s, action, generation):
+    """Pause or resume only the connection the person saw in Settings."""
+    auth = s["auth"].get("canvas", {})
+    if (
+        action not in ("resume", "pause")
+        or generation != s.get("schoolGeneration", 0)
+        or (s["baseline"] and conn.source_id(s) != s["baseline"])
+    ):
+        raise HTTPException(409, "Connection changed. Check Quercus in Settings.")
+    if not auth.get("developer"):
+        if standard_sync(s)["action"] != action or (
+            auth and (auth.get("host") != conn.CANVAS or not auth.get("refresh"))
+        ):
+            raise HTTPException(409, "Check your saved school connection.")
+        s["schoolGeneration"] = generation + 1
+        if action == "pause":
+            s["schoolPause"] = conn.source_id(s)
+            calendar_link.lock(s.get("calendarLink"))
+        else:
+            s.pop("schoolPause", None)
+        return
+    if conn.mac_sync_action(auth, now()) != action:
+        raise HTTPException(409, "Connection changed. Check Quercus in Settings.")
+    s["schoolGeneration"] = generation + 1
+    conn._session.pop(auth["slot"], None)
+    if action == "resume":
+        auth["resumeOnMac"] = conn.resume_binding(auth)
+    else:
+        auth.pop("resumeOnMac", None)
+        school_blocked(s, auth)
+
+
+def change_saved_sync(action, generation):
+    if action == "resume":
+        return {"status": sync(force_updates=True, resume_generation=generation)}
+    # Invalidate an in-flight unlock or download even while sync_lock is held.
+    with db() as s:
+        set_saved_sync(s, action, generation)
+    return {"status": "paused"}
+
+
+@app.post("/api/quercus/saved-sync")
+async def saved_sync(request: Request):
+    if (
+        request.headers.get("origin") != conn.ORIGIN
+        or request.headers.get("content-type", "").split(";")[0] != "application/json"
+    ):
+        raise HTTPException(403, "Use Settings in the local planner.")
+    # Limit input to a click on the current connection. Never accept an
+    # account, path, flag, token or shell command from the page.
+    try:
+        if int(request.headers["content-length"]) > 256:
+            raise ValueError()
+        data = await request.json()
+        if (
+            not isinstance(data, dict)
+            or set(data) != {"action", "generation", "confirm"}
+            or data["action"] not in ("resume", "pause")
+            or type(data["generation"]) is not int
+            or data["confirm"] is not True
+        ):
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(422, "Choose an action in Quercus settings.") from None
+    return await run_in_threadpool(
+        change_saved_sync, data["action"], data["generation"]
     )
 
 
@@ -835,27 +957,199 @@ async def development_connection(request: Request):
     return await run_in_threadpool(dev_connect, *fields)
 
 
-class Feed(Model):
-    url: str = Field(max_length=4096)
+def calendar_ready(s, generation):
+    if (
+        "canvas" in s["auth"]
+        or generation != s.get("schoolGeneration", 0)
+        or releases.public()["status"] in ("downloading", "installing")
+    ):
+        return "discarded"
+    if conn.school_retry_after(s):
+        return "waiting"
+    return None
+
+
+def save_calendar(url, generation, cancelled=lambda: False):
+    """Read a complete calendar before making any changes to a saved connection."""
+    if not sync_lock.acquire(False):
+        return "busy"
+    ref = None
+    committed = False
+    try:
+        url = conn.checked_feed(url)
+        source = calendar_link.source(url)
+        with db() as s:
+            problem = calendar_ready(s, generation)
+            if problem or cancelled():
+                return problem or "discarded"
+            if conn.source_id(s) and conn.source_id(s) != source:
+                return "changed"
+            zone = s["zone"]
+            existing = s.get("calendarLink")
+        try:
+            rows = conn.pull(source, zone, url)
+        except httpx.HTTPStatusError as exc:
+            after = retry_after(exc.response.headers.get("Retry-After"), now())
+            if exc.response.status_code == 429:
+                after = after if after > now() else now() + 300
+            if after > now():
+                with db() as s:
+                    if not calendar_ready(s, generation):
+                        s["calendarRetry"] = after
+                return "waiting"
+            return "failed"
+        if cancelled():
+            return "discarded"
+        if not existing:
+            ref = calendar_link.protect(url)
+        with db() as s:
+            problem = calendar_ready(s, generation)
+            if (
+                problem
+                or cancelled()
+                or s["zone"] != zone
+                or s.get("calendarLink") != existing
+            ):
+                return problem or "discarded"
+            if existing:
+                # Serialize repair with removal. A late response must not recreate
+                # a Keychain item that the user deleted in another window.
+                ref = existing.copy()
+                calendar_link.restore(ref, url)
+                if cancelled():
+                    return "discarded"
+            if ref:
+                s["calendarLink"] = ref
+                s.pop("calendarUrl", None)
+            else:
+                s["calendarUrl"] = url
+            s.pop("schoolPause", None)
+            s.pop("calendarRetry", None)
+            s["schoolGeneration"] = generation + 1
+            apply_course_sync(s, rows, source)
+        committed = True
+        return "synced"
+    except calendar_link.Locked:
+        return "locked"
+    except Exception:
+        # A parser error or HTTP exception may include the private link or an event.
+        return "failed"
+    finally:
+        try:
+            if ref and not committed:
+                if existing:
+                    calendar_link.lock(ref)
+                else:
+                    calendar_link.forget(ref)
+        except calendar_link.Locked:
+            pass
+        finally:
+            sync_lock.release()
+
+
+def save_portal_calendar(url, generation, cancelled):
+    try:
+        return save_calendar(calendar_link.portal_url(url), generation, cancelled)
+    except ValueError:
+        return "failed"
+
+
+async def calendar_input(request):
+    h = request.headers
+    if (
+        h.get("origin") != conn.ORIGIN
+        or h.get("content-type", "").split(";")[0] != "application/json"
+    ):
+        raise HTTPException(403, "Use local Quercus settings.")
+    try:
+        if int(h["content-length"]) > 8192:
+            raise ValueError()
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError()
+        if request.url.path == "/api/feed":
+            if set(body) != {"url", "generation", "confirm"} or not isinstance(
+                body["url"], str
+            ):
+                raise ValueError()
+            if body["url"]:
+                body["url"] = conn.checked_feed(body["url"])
+        elif body.get("action") == "close":
+            if set(body) != {"action", "id"} or not isinstance(body["id"], str):
+                raise ValueError()
+            return body
+        elif (
+            set(body) != {"action", "generation", "confirm"}
+            or body.get("action") != "start"
+        ):
+            raise ValueError()
+        if body["confirm"] is not True or type(body["generation"]) is not int:
+            raise ValueError()
+        return body
+    except (ValueError, RecursionError):
+        raise HTTPException(
+            422, "Use the private calendar link from your school's Calendar Feed."
+        ) from None
+
+
+@app.post("/api/quercus/calendar-setup")
+async def calendar_setup(request: Request):
+    body = await calendar_input(request)
+    if body["action"] == "close":
+        await run_in_threadpool(calendar_assist.close, body["id"])
+        return {"status": "cancelled"}
+    generation = body["generation"]
+    with db() as s:
+        if not calendar_assist.available() or calendar_ready(s, generation):
+            raise HTTPException(
+                409, "Check your school connection and retry when available."
+            )
+    try:
+        return calendar_assist.start(generation, save_portal_calendar)
+    except calendar_assist.Busy:
+        raise HTTPException(409, "A sign-in window is already open.") from None
+
+
+def remove_calendar(generation):
+    with db() as s:
+        if (
+            "canvas" in s["auth"]
+            or generation != s.get("schoolGeneration", 0)
+            or not (s.get("calendarUrl") or s.get("calendarLink"))
+        ):
+            raise HTTPException(409, "Your school connection has changed.")
+        try:
+            calendar_link.forget(s.get("calendarLink"))
+        except calendar_link.Locked:
+            raise HTTPException(409, "Unlock secure storage and try again.") from None
+        s.pop("calendarLink", None)
+        s.pop("calendarUrl", None)
+        clear_remote(s)
+    wake.set()
+    return {"status": "removed"}
 
 
 @app.post("/api/feed")
-def feed(data: Feed):
-    try:
-        url = conn.checked_feed(data.url) if data.url else ""
-    except ValueError:
+async def feed(request: Request):
+    body = await calendar_input(request)
+    if not body["url"]:
+        return await run_in_threadpool(remove_calendar, body["generation"])
+    status = await run_in_threadpool(save_calendar, body["url"], body["generation"])
+    if status != "synced":
         raise HTTPException(
-            422,
-            "Use a private .ics link from the configured Canvas host. Other trusted feeds go in .env.",
-        ) from None
-    with db() as s:
-        if "canvas" in s["auth"]:
-            raise HTTPException(409, "Disconnect Canvas first.")
-        s["calendarUrl"] = url
-        if conn.source_id(s) != s["baseline"]:
-            clear_remote(s)
-    wake.set()
-    return True
+            409,
+            {
+                "busy": "A sync is in progress. Try again shortly.",
+                "waiting": "Your school asked us to wait. Please retry later.",
+                "locked": "Unlock your computer's secure storage and try again.",
+                "discarded": "The connection changed. Review Settings and try again.",
+                "changed": "This calendar is different. Use the original school account. Your saved tasks are unchanged.",
+            }.get(
+                status,
+                "Could not read that calendar. Check the private link and your network. Saved tasks kept.",
+            ),
+        )
+    return {"status": status}
 
 
 @app.post("/api/sync")
@@ -1103,8 +1397,15 @@ def desktop_return(request: Request, state: str = "", code: str = "", error: str
 def connect(provider: Provider):
     with mail_lock:
         with db() as s:
-            if provider == "canvas" and s["auth"].get("canvas", {}).get("developer"):
-                raise HTTPException(409, "Disconnect developer testing first.")
+            generation = s.get("schoolGeneration", 0)
+            if provider == "canvas" and (
+                s["auth"].get("canvas", {}).get("developer")
+                or conn.school_paused(s)
+                or conn.school_retry_after(s)
+            ):
+                raise HTTPException(
+                    409, "Check the current connection before signing in."
+                )
             if provider == "gmail" and "apple" in s["auth"]:
                 raise HTTPException(409, "Disconnect Apple Mail first.")
         if not conn.enabled(provider):
@@ -1116,7 +1417,7 @@ def connect(provider: Provider):
             if provider == "gmail"
             else conn.ORIGIN + "/callback/canvas"
         )
-        flows[provider] = (key, now() + 600, verifier, redirect)
+        flows[provider] = (key, now() + 600, verifier, redirect, generation)
         res = JSONResponse({"url": conn.authorize(provider, key, verifier, redirect)})
         res.set_cookie(
             "nortivation_" + provider, key, httponly=True, max_age=600, samesite="lax"
@@ -1150,22 +1451,48 @@ def callback(
                 if provider == "gmail":
                     fields["code_verifier"] = saved[2]
                 auth = conn.exchange(provider, **fields)
+                if provider == "canvas":
+                    with db() as s:
+                        previous = s["auth"].get("canvas")
+                        if (
+                            (previous and previous.get("user") != auth.get("user"))
+                            or s.get("schoolGeneration", 0) != saved[4]
+                            or conn.school_retry_after(s)
+                        ):
+                            raise ValueError("School connection changed")
+                    # Never discard an existing calendar before a complete API read.
+                    with httpx.Client(
+                        timeout=15, trust_env=False, follow_redirects=False
+                    ) as client:
+                        rows = conn.CourseRows(client, auth["access"])
                 with db() as s:
                     if provider == "gmail":
                         if "apple" in s["auth"]:
                             raise ValueError("Active email changed")
                         s.update(pending=[], mailError="", courseMail=False)
                         s.setdefault("coachSettings", {})["email"] = False
-                    elif s["auth"].get("canvas", {}).get("developer"):
+                    elif (
+                        s["auth"].get("canvas", {}).get("developer")
+                        or s.get("schoolGeneration", 0) != saved[4]
+                        or conn.school_paused(s)
+                    ):
                         raise ValueError("Active Canvas connection changed")
-                    elif s["auth"].get("canvas", {}).get("user") != auth.get("user"):
+                    elif "canvas" in s["auth"] and s["auth"]["canvas"].get(
+                        "user"
+                    ) != auth.get("user"):
+                        raise ValueError("Use the original school account")
+                    elif "canvas" not in s["auth"]:
                         clear_remote(s)
                     if provider == "canvas":
                         s["schoolGeneration"] = s.get("schoolGeneration", 0) + 1
                         s.pop("schoolFailure", None)
-                        updates.reset(s)
                     s["auth"][provider] = auth
-                wake.set()
+                    if provider == "canvas":
+                        apply_course_sync(s, rows, conn.source_id(s))
+                if provider == "canvas":
+                    updates.request()
+                else:
+                    wake.set()
                 target = "/#connected"
             except Exception:
                 pass
@@ -1179,6 +1506,7 @@ def clear_remote(s):
 
     previous = s["tasks"]
     s["schoolGeneration"] = s.get("schoolGeneration", 0) + 1
+    s.pop("schoolPause", None)
     s.pop("schoolFailure", None)
     chatgpt.stop_auto(s)
     updates.reset(s)

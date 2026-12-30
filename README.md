@@ -105,7 +105,13 @@ For other schools, use **Enter manually** or edit [examples/timetable.csv](examp
 
 ## Connect coursework
 
-**Most students can start with the feed.** In Quercus open Calendar → Calendar Feed. Copy the private iCalendar URL and paste it into Nortivation Settings → Private calendar feed. It must point directly to a .ics file on your configured school's HTTPS origin. Treat it like a password. [U of T calendar guide](https://instructech.utm.utoronto.ca/instructor/quercus/communicate/calendar)
+**Mac and Windows, v0.16.1 and later** · Open **Settings → Quercus / Canvas**. No extra scripts, extensions or Python are required.
+
+- **Paused** — Select **Resume sync · 恢复同步** once. Allow Keychain access on a Mac if prompted. Wait for **Last successful sync** to advance. **Pause sync** keeps your tasks. Both choices survive normal updates on this computer.
+- **First connection** — Choose **Sign in & sync calendar**. Sign in at your school in the separate Chrome or Edge window. Keep Settings open. On a recognized Quercus calendar page the helper opens Calendar Feed and saves your private link on this computer after verifying the calendar. Click **Cancel** or close Settings to stop setup. The helper times out after 15 minutes.
+- **Another browser or a changed school page** — Choose **Use a calendar link**, open the school calendar, copy the private link from **Calendar Feed** and paste it into the password-style field. Select **Connect calendar**. Use only your own direct HTTPS .ics link. Treat it like a password. [U of T calendar guide](https://instructech.utm.utoronto.ca/instructor/quercus/communicate/calendar)
+- **School-approved sign-in** — If offered, **Sign in with your school** connects the full API. Existing calendar users can find this under **Manage connection**. A different account cannot silently replace your saved connection. To change calendars intentionally, remove the old one first. Removal clears its synced checklist.
+- Nortivation checks while the desktop program runs. When a school rejects access, follow the prompt to renew it. Temporary network failures retry automatically. Keep the app open and check the timestamp, even if an older checklist is visible.
 
 For another Canvas school, copy `.env.example` to `.env`, set `CANVAS_BASE` to the school's HTTPS origin, and restart. For a different LMS, `CALENDAR_FEED` accepts a trusted direct HTTPS iCalendar URL in the local file. No redirect following, session cookies or interactive login are used for feeds. Avoid third-party short URLs. The form takes precedence over the environment feed.
 
@@ -115,7 +121,7 @@ Feed events become dated checklist entries using DTSTART. All-day items use 23:5
 
 - Configure the redirect URI `http://127.0.0.1:8765/callback/canvas`.
 - Request `url:GET|/api/v1/courses` and `url:GET|/api/v1/courses/:course_id/assignments`.
-- Set `CANVAS_CLIENT_ID` and `CANVAS_CLIENT_SECRET` locally. Restart and choose **Settings → Connect Quercus / Canvas**.
+- Set `CANVAS_CLIENT_ID` and `CANVAS_CLIENT_SECRET` locally. Restart and choose **Settings → Quercus / Canvas → Sign in with your school**.
 - API mode takes precedence over a feed. It fetches active student courses and their visible published assignments with pagination and submission information. Marking an item complete in Nortivation only changes the local record. The app never uploads work or edits Canvas. Disconnect removes the cached remote checklist and resumes any configured feed.
 
 ### Check a sync
@@ -130,9 +136,13 @@ Open a synced task to see the submission state reported by Canvas. Missing data 
 
 Only the author testing their own account on `https://q.utoronto.ca` should enable this. Everyone else can use a school-approved OAuth connection or the private feed. See [security boundaries](SECURITY.md#quercus-developer-testing).
 
+For an eligible test account already saved in Mac Keychain, first try **Resume sync** in the installed app. It rechecks the same account without enabling new token entry. **Pause sync** removes this permission. Disconnecting removes cached Canvas tasks. An explicitly disabled setting, an expired or revoked credential, a changed school or a temporary session cannot be resumed this way.
+
+For the original developer setup or a source launch, use these steps.
+
 1. Check **Settings → Quercus / Canvas → Running the…**. Only one server can use port 8765. Choose **Quit** in the desktop controller, stop a source server with Control+C, or run `python3 mac_background.py remove` in the old project if you installed its login job. Refreshing a browser tab leaves the server running.
 2. For persistent personal testing, put the single non-secret line `NORTIVATION_QUERCUS_DEV=1` in your own `~/.nortivation/.env` on the Mac. Keep the directory private and the file owner-only (mode 600). Leave tokens in Keychain. Review any explicit shell or project setting, including the legacy flag. A source launch with neither flag and the default profile can resume only the existing remembered account. New credentials need the explicitly enabled launch configuration.
-3. Reopen the installed app from Applications, confirm the running mode, and check **Last successful sync** advances. Unlock Keychain before **Sync now** if prompted. A temporary session ends at restart. Replace expired or rejected credentials in your original test setup. HTTP 403 needs a permissions check. For 429 or offline errors, wait for the retry. Prior tasks stay available. To opt out, remove both flags from all launch settings or explicitly set the flag to 0 and restart. Disconnecting removes cached Canvas tasks. Adopted course-mail tasks keep their local history.
+3. Reopen the installed app from Applications, confirm the running mode, and check **Last successful sync** advances. Unlock Keychain before **Sync now** if prompted. A temporary session ends at restart. Replace expired or rejected credentials in your original test setup. HTTP 403 needs a permissions check. For 429 or offline errors, wait for the retry. Prior tasks stay available. To opt out, pause the saved connection if enabled, explicitly set the flag to 0 in all launch settings and restart. Disconnecting removes cached Canvas tasks. Adopted course-mail tasks keep their local history.
 
 ## Course updates on your calendar
 
@@ -154,7 +164,7 @@ Local English rules look for dates, weekdays, week numbers and class labels such
 
 ## Outlook course mail
 
-**Quick setup in desktop v0.16.0** uses your school OneDrive. No separate Python, Node, scripts or Microsoft app registration are required. If you already have a working flow, keep it.
+**Quick setup since desktop v0.16.0** uses your school OneDrive. No separate Python, Node, scripts or Microsoft app registration are required. If you already have a working flow, keep it.
 
 1. Open **Settings → Outlook · Course mail → Quick setup · 快速设置**. Choose or create an unshared folder inside your synced school OneDrive. Keep the files available offline.
 2. Choose which new Inbox messages to save and select **Continue to Microsoft**. With a recognized OneDrive folder you can skip typing a path. Local checks begin here and include existing `.eml` files. Existing folder filters and pause settings stay in place.

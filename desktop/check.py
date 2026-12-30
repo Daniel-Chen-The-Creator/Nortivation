@@ -6,11 +6,12 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from email.message import EmailMessage
 from pathlib import Path
 from unittest.mock import patch
@@ -140,6 +141,10 @@ def check(path, home):
     (home / "isolated-test").touch()
     with running(path, home) as (command, env):
         first = request("/api/state")
+        assert first["schoolSync"]["kind"] == "none" and not first["developer"]
+        ui = request("/app.js", json_response=False)
+        assert b"resumeQuercus" in ui and b"setupCalendar" in ui
+        assert "恢复同步".encode() in ui
         assert (
             first["tasks"] == {}
             and not first["gmail"]
@@ -297,6 +302,48 @@ def check_folder(path, root):
     )
 
 
+def check_saved_school(exe, home, *, seed=False):
+    """Hold an offline calendar behind a retry deadline across a real install swap."""
+    if seed:
+        with closing(sqlite3.connect(home / "planner.sqlite3")) as db:
+            data = json.loads(
+                db.execute("SELECT data FROM planner WHERE id=1").fetchone()[0]
+            )
+            # No URL, real vault or reachable account, even on failure.
+            data.update(
+                calendarLink=dict(
+                    host="https://q.utoronto.ca",
+                    source="feed-synthetic",
+                    system="fixture",
+                    slot="fixture",
+                ),
+                baseline="feed-synthetic",
+                schoolGeneration=10,
+                schoolPause="feed-synthetic",
+                calendarRetry=int(time.time()) + 86400,
+                lastSync=1234,
+            )
+            db.execute("UPDATE planner SET data=? WHERE id=1", (json.dumps(data),))
+            db.commit()
+    with running(exe, home):
+        current = request("/api/state")
+        assert current["schoolSync"]["action"] == "resume"
+        assert current["lastSync"] == 1234
+        if seed:
+            for generation, action, result in [
+                (10, "resume", "waiting"),
+                (11, "pause", "paused"),
+            ]:
+                response = request(
+                    "/api/quercus/saved-sync",
+                    dict(action=action, generation=generation, confirm=True),
+                )
+                assert response["status"] == result
+        else:
+            assert current["schoolSync"]["generation"] == 12 and current["tasks"]
+            print("Verified bundled Quercus pause and resume across installer restart.")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -311,6 +358,7 @@ if __name__ == "__main__":
             check_folder(exe, root)
             releases.backup(home)
             assert list((home / "backups").glob("*.sqlite3"))
+            check_saved_school(exe, home, seed=True)
             if sys.platform in ("darwin", "win32"):
                 job = root / "Update"
                 job.mkdir()
@@ -319,4 +367,5 @@ if __name__ == "__main__":
                 releases.swap(job, bundle, "v" + VERSION)
                 assert releases.binary(job / "previous").is_file()
                 check(exe, root / "After upgrade")
+            check_saved_school(exe, home)
         assert (home / "planner.sqlite3").is_file()

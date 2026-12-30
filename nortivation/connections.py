@@ -20,8 +20,8 @@ import httpx
 import jwt
 from icalendar import Calendar
 
-from . import chatgpt
-from .startup import personal_values
+from . import chatgpt, store
+from .startup import mac_sync_policy, personal_values
 from .store import DEV_SWITCH, db, digest
 
 ORIGIN = "http://127.0.0.1:8765"
@@ -207,6 +207,46 @@ class DevelopmentPaused(Exception):
     pass
 
 
+def resume_binding(auth):
+    """Scope consent to this verified connection, independent of app version."""
+    return fingerprint(
+        json.dumps(
+            [
+                auth["host"],
+                auth["user"],
+                auth["slot"],
+                auth.get("vaultVersion"),
+                auth["expires"],
+            ]
+        )
+    )
+
+
+def mac_sync_action(auth, stamp):
+    """A remembered connection may be resumed without enabling token entry."""
+    if (
+        DEV
+        or RESTORE_SAVED
+        or auth.get("developer") is not True
+        or auth.get("remember") is not True
+        or auth.get("rejected")
+        or not isinstance(auth.get("expires"), (int, float))
+        or auth["expires"] <= stamp
+        or not all(isinstance(auth.get(k), str) and auth[k] for k in ("user", "slot"))
+    ):
+        return None
+    if CANVAS != QUERCUS or auth.get("host") != QUERCUS:
+        return "school"
+    policy = mac_sync_policy(store.HOME, QUERCUS)
+    if policy != "allowed":
+        return policy
+    if DEV_SWITCH is not None:
+        return "disabled"
+    if auth.get("resumeOnMac") == resume_binding(auth):
+        return "pause"
+    return "resume"
+
+
 def dev_status(auth, stamp):
     if not auth.get("developer"):
         return None
@@ -217,7 +257,11 @@ def dev_status(auth, stamp):
         return "Rejected"
     if CANVAS != QUERCUS or auth.get("host") != QUERCUS:
         return "Paused"
-    if not DEV and not (RESTORE_SAVED and auth.get("remember") is True):
+    if (
+        not DEV
+        and not (RESTORE_SAVED and auth.get("remember") is True)
+        and not (auth.get("resumeOnMac") and mac_sync_action(auth, stamp) == "pause")
+    ):
         return "Paused"
     if auth["slot"] not in _session and not auth.get("remember"):
         return "Session ended"
@@ -267,8 +311,28 @@ def dev_access(auth):
             raise DevelopmentPaused("Keychain unavailable")
         if auth["expires"] <= time.time():
             raise DevelopmentPaused("Expired")
+        if auth.get("resumeOnMac"):
+            # A native unlock can outlive an in-app pause. Never trust a
+            # different Keychain account with the saved course snapshot.
+            check_saved_connection(auth)
+            with httpx.Client(
+                timeout=15, trust_env=False, follow_redirects=False
+            ) as client:
+                if quercus_user(client, secret) != auth["user"]:
+                    raise DevelopmentPaused("Account mismatch")
+            check_saved_connection(auth)
         _session[slot] = secret
     return _session[slot]
+
+
+def check_saved_connection(auth):
+    with db() as s:
+        if s["auth"].get("canvas") != auth:
+            _session.pop(auth["slot"], None)
+            raise DevelopmentPaused("Session ended")
+        status = dev_status(auth, int(time.time()))
+        if status != "Connected":
+            raise DevelopmentPaused(status)
 
 
 class CourseRows(list):
@@ -279,19 +343,23 @@ class CourseRows(list):
         super().__init__(canvas_rows(client, key, self.courses))
 
 
+def quercus_user(client, value):
+    profile = (
+        client.get(
+            QUERCUS + "/api/v1/users/self/profile",
+            headers={"Authorization": "Bearer " + value},
+        )
+        .raise_for_status()
+        .json()
+    )
+    return str(int(profile["id"]))
+
+
 def verify_developer(value):
     if not DEV or CANVAS != QUERCUS:
         raise DevelopmentPaused("Paused")
     with httpx.Client(timeout=15, trust_env=False, follow_redirects=False) as client:
-        profile = (
-            client.get(
-                QUERCUS + "/api/v1/users/self/profile",
-                headers={"Authorization": "Bearer " + value},
-            )
-            .raise_for_status()
-            .json()
-        )
-        user = str(int(profile["id"]))
+        user = quercus_user(client, value)
         return user, CourseRows(client, value)
 
 
@@ -316,17 +384,14 @@ def submission_status(sub):
 
 def token(provider):
     with db() as s:
+        if provider == "canvas" and school_paused(s):
+            raise DevelopmentPaused("Paused")
+        generation = s.get("schoolGeneration", 0)
         old = s["auth"][provider].copy()
     if provider == "canvas" and old.get("developer"):
         access = dev_access(old)
         # A native unlock can outlive the connection it was requested for.
-        with db() as s:
-            if s["auth"].get(provider) != old:
-                _session.pop(old["slot"], None)
-                raise DevelopmentPaused("Session ended")
-            status = dev_status(old, int(time.time()))
-            if status != "Connected":
-                raise DevelopmentPaused(status)
+        check_saved_connection(old)
         return {"access": access}
     if old["expires"] > time.time() + 90:
         return old
@@ -337,7 +402,14 @@ def token(provider):
         if s["auth"].get(provider) != old:
             raise ValueError("Connection changed")
         s["auth"][provider].update(changed)
-        return s["auth"][provider].copy()
+        result = s["auth"][provider].copy()
+        stale = provider == "canvas" and (
+            school_paused(s) or generation != s.get("schoolGeneration", 0)
+        )
+    # Keep a rotated refresh token even on pause, but issue no coursework read.
+    if stale:
+        raise DevelopmentPaused("Paused")
+    return result
 
 
 def pages(client, path, key, params):
@@ -455,24 +527,41 @@ def calendar_rows(data, zone):
 
 def school_retry_after(s):
     retry = max(
-        s.get("noticeRetry", 0) if "canvas" in s["auth"] else 0,
+        s.get("noticeRetry", 0) if "canvas" in s["auth"] else s.get("calendarRetry", 0),
         s.get("schoolFailure", {}).get("retryAfter", 0),
     )
     return retry if retry and retry > time.time() else 0
 
 
+def saved_feed(s):
+    return s.get("calendarLink") or s.get("calendarUrl") or FEED
+
+
 def source_id(s):
     if "canvas" in s["auth"]:
         return "API-" + fingerprint(CANVAS + s["auth"]["canvas"]["user"])
-    feed = s.get("calendarUrl") or FEED
+    feed = saved_feed(s)
+    if isinstance(feed, dict):
+        return feed["source"]
     return "feed-" + fingerprint(feed) if feed else ""
+
+
+def school_paused(s):
+    """A pause applies only to the OAuth account or calendar that was selected."""
+    return bool(
+        s.get("schoolPause")
+        and not s["auth"].get("canvas", {}).get("developer")
+        and s["schoolPause"] == source_id(s)
+    )
 
 
 def checked_feed(url):
     # Only the configured school origin can be connected from the web form.
     url = url.replace("webcal://", "https://", 1)
     if (
-        not valid_url(url)
+        len(url) > 4096
+        or any(c.isspace() or ord(c) < 32 or c == "\\" for c in url)
+        or not valid_url(url)
         or not url.startswith(CANVAS + "/")
         or not urlparse(url).path.lower().endswith(".ics")
     ):
@@ -481,6 +570,17 @@ def checked_feed(url):
 
 
 def pull(source, zone, feed):
+    if not source.startswith("API-") and isinstance(feed, dict):
+        from .calendar_link import unlock
+
+        link = unlock(feed)
+        with db() as s:
+            if saved_feed(s) != feed or source_id(s) != source or school_paused(s):
+                from .calendar_link import lock
+
+                lock(feed)
+                raise DevelopmentPaused("Paused")
+        feed = link
     with httpx.Client(timeout=15, trust_env=False) as client:
         if source.startswith("API-"):
             return CourseRows(client, token("canvas")["access"])

@@ -2704,6 +2704,106 @@ dialog pre {
 }
 
 /* Connection status and local developer checks */
+.settings .schoolPanel:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.schoolPanel .savedSchool {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+  padding: 15px;
+  background: #f1f5ff;
+  color: #17335d;
+  border: 1px solid #dce6ff;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.schoolPanel .savedSchool p {
+  margin: 0;
+  color: #455777;
+}
+.schoolPanel .savedSchool .syncProblem {
+  color: #855218;
+}
+.schoolPanel .calendarManual summary,
+.schoolPanel .calendarAlternative summary {
+  color: var(--purple);
+  font-weight: 570;
+}
+.schoolPanel details {
+  min-width: 0;
+}
+.schoolPanel summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 4px 0;
+  line-height: 1.45;
+}
+.schoolPanel summary::-webkit-details-marker {
+  display: none;
+}
+.schoolPanel summary::before {
+  content: "";
+  flex: 0 0 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.schoolPanel details[open] > summary::before {
+  transform: translate(1px, -2px) rotate(45deg);
+}
+.calendarManual ol {
+  padding-left: 20px;
+  margin: 7px 0 12px;
+  line-height: 1.5;
+}
+.calendarManual li + li {
+  margin-top: 5px;
+}
+.calendarManual a {
+  white-space: normal;
+  justify-content: flex-start;
+}
+#feedForm {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+#feedForm label {
+  margin: 0;
+}
+.schoolPanel .outline {
+  white-space: normal;
+  min-height: 38px;
+  height: auto;
+  padding: 8px 12px;
+}
+.savedSchool .primary {
+  min-height: 42px;
+  height: auto;
+  padding: 9px;
+  white-space: normal;
+}
+.savedSchool.active {
+  background: #edf9f6;
+  color: #0d6554;
+  border-color: #ccebe2;
+}
+.savedSchool .row.wrap {
+  justify-content: space-between;
+}
+.savedSchool.busy {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+}
 .schoolPanel .connectionState {
   font-size: 12px;
   padding: 5px 9px;

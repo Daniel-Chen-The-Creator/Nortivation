@@ -73,7 +73,11 @@ function toast(msg) {
 }
 async function api(path, body, raw = false) {
   const opts = { headers: { "X-Nortivation": "1" } };
-  if (path === "outlook/power-automate/close") opts.keepalive = true;
+  if (
+    path === "outlook/power-automate/close" ||
+    (path === "quercus/calendar-setup" && body?.action === "close")
+  )
+    opts.keepalive = true;
   if (body !== undefined) {
     opts.method = "POST";
     opts.body = body instanceof Blob ? body : JSON.stringify(body);
@@ -200,6 +204,16 @@ async function refresh(force = true) {
     data.courseUpdates?.limited !== live?.courseUpdates?.limited ||
     data.lastSync !== live?.lastSync ||
     data.developer?.status !== live?.developer?.status ||
+    data.developer?.macSync?.generation !==
+      live?.developer?.macSync?.generation ||
+    data.developer?.macSync?.action !== live?.developer?.macSync?.action ||
+    data.schoolSync?.generation !== live?.schoolSync?.generation ||
+    data.schoolSync?.action !== live?.schoolSync?.action ||
+    data.schoolSync?.kind !== live?.schoolSync?.kind ||
+    data.schoolSync?.setup?.id !== live?.schoolSync?.setup?.id ||
+    data.schoolSync?.setup?.active !== live?.schoolSync?.setup?.active ||
+    data.schoolSync?.setup?.status !== live?.schoolSync?.setup?.status ||
+    data.schoolFailure?.label !== live?.schoolFailure?.label ||
     data.error !== live?.error;
   live = data;
   if (!s) {
@@ -214,20 +228,8 @@ async function refresh(force = true) {
   }
   s = live;
   const panel = dialog.open && dialog.querySelector(".settings .schoolPanel");
-  if (panel && schoolChanged) {
-    const expanded = panel.querySelector("details[open]");
-    const focused = panel.contains(document.activeElement)
-      ? document.activeElement.dataset.act
-      : null;
-    panel.outerHTML = schoolStatus();
-    const next = dialog.querySelector(".schoolPanel");
-    const details = next.querySelector("details");
-    if (expanded && details) details.open = true;
-    if (focused)
-      Array.from(next.querySelectorAll("button"))
-        .find((item) => item.dataset.act === focused)
-        ?.focus({ preventScroll: true });
-  }
+  if (panel && schoolChanged) renderSchoolPanel(panel);
+  if (panel) watchCalendar();
   const prev = now;
   clock();
   if (prev && prev.slice(0, 10) !== today && selected === prev.slice(0, 10))
@@ -236,6 +238,32 @@ async function refresh(force = true) {
     if (document.activeElement?.id !== "search" || force) render();
     notify();
   }
+}
+function renderSchoolPanel(panel) {
+  const expanded = Array.from(
+    panel.querySelectorAll("details[open]"),
+    (el) => el.className,
+  );
+  const draft = panel.querySelector("#feedForm input");
+  const editing = draft && document.activeElement === draft;
+  const focused = panel.contains(document.activeElement)
+    ? document.activeElement.dataset.act
+    : null;
+  panel.outerHTML = schoolStatus();
+  const next = dialog.querySelector(".schoolPanel");
+  if (panel.dataset.generation === next.dataset.generation) {
+    for (const details of next.querySelectorAll("details"))
+      if (expanded.includes(details.className)) details.open = true;
+    // Keep a partially pasted link in its original field during a status refresh.
+    if (draft && !calendarRequest) {
+      next.querySelector("#feedForm input")?.replaceWith(draft);
+      if (editing && draft.isConnected) draft.focus({ preventScroll: true });
+    }
+  }
+  if (focused)
+    Array.from(next.querySelectorAll("button"))
+      .find((item) => item.dataset.act === focused)
+      ?.focus({ preventScroll: true });
 }
 function notify() {
   if (
@@ -1437,6 +1465,7 @@ function results() {
   );
 }
 function modal(title, html, wide = false) {
+  if (dialog.querySelector(".schoolPanel")) leaveCalendar();
   document.body.append($("#toast"));
   dialog.className = wide ? "large" : "";
   dialog.innerHTML = `<div class="row between dialogHead"><h2>${esc(title)}</h2>${button("close", "close", "", "square", "", "Close")}</div><div class="dialogBody">${html}</div>`;
@@ -1496,19 +1525,390 @@ function taskForm(t, day = selected, time = "09:00") {
 const downloadURL =
   "https://github.com/Daniel-Chen-The-Creator/Nortivation/releases/latest";
 function schoolBlocked(d) {
-  return ["Paused", "Rejected", "Expired", "Session ended"].includes(d?.status);
+  return (
+    ["Paused", "Rejected", "Expired", "Session ended"].includes(d?.status) ||
+    (!d && s.schoolSync?.action === "resume")
+  );
+}
+let changingSchoolSync = "";
+const schoolChoice = () => (s.developer ? s.developer.macSync : s.schoolSync);
+const schoolText = (en, zh) => (navigator.language.startsWith("zh") ? zh : en);
+function savedSchoolControls(choice, waiting, error) {
+  const t = schoolText;
+  const personal = !!s.developer;
+  if (changingSchoolSync) {
+    return `<div class="savedSchool busy" role="status">${icon("sync")}<span>${
+      changingSchoolSync === "resume"
+        ? personal
+          ? t(
+              "Checking Quercus… Allow Keychain access if asked.",
+              "正在连接 Quercus… 如有提示，请允许访问钥匙串。",
+            )
+          : t("Checking your connection…", "正在检查连接…")
+        : t("Pausing sync…", "正在暂停同步…")
+    }</span></div>`;
+  }
+  if (choice.action === "resume") {
+    return `<div class="savedSchool">
+      <b>${personal ? t("Your connection is saved on this Mac", "这台 Mac 已保存你的连接") : t("Your connection and tasks are saved", "已保留连接和任务")}</b>
+      <p id="resumeInfo">${personal ? t("Use my saved Quercus test account from Keychain. Remember this choice after updates.", "使用钥匙串中本人的 Quercus 测试账号。应用更新后也会记住这个选择。") : t("Resume automatic sync on this computer, including after updates.", "在这台电脑上恢复自动同步，应用更新后继续生效。")}</p>
+      <button type="button" class="primary" data-act="resumeQuercus" data-id="${choice.generation}" aria-describedby="resumeInfo">${icon("sync")}Resume sync · 恢复同步</button>
+    </div>`;
+  }
+  const healthy =
+    !error &&
+    !s.syncing &&
+    !waiting &&
+    !!s.lastSync &&
+    (!personal || s.developer.status === "Connected");
+  const signIn =
+    choice.kind === "oauth" &&
+    s.schoolFailure?.label === "Authorization needed";
+  const label = healthy
+    ? t("Automatic sync is on", "已开启自动同步")
+    : s.syncing
+      ? t("Checking Quercus…", "正在同步 Quercus…")
+      : waiting || s.schoolFailure?.transient
+        ? t("Will retry automatically", "稍后会自动重试")
+        : s.developer?.status === "Rechecking" || (!s.lastSync && !error)
+          ? t("Checking your connection…", "正在检查连接…")
+          : t("Sync needs your attention", "还需一步才能同步");
+  return `<div class="savedSchool${healthy ? " active" : ""}">
+    <b class="row">${icon(healthy ? "check" : "sync")}${label}</b>
+    ${error && !s.syncing ? `<p role="status">${esc(error)}</p>` : ""}
+    <div class="row wrap">
+      ${!waiting && !s.syncing ? (signIn && s.canCanvas ? button("connect", "", "Sign in again · 重新登录", "primary", "canvas") : button("sync", "sync", t("Sync now", "立即同步"), "outline")) : ""}
+      ${button("pauseQuercus", "pause", "Pause sync · 暂停同步", "text", String(choice.generation))}
+    </div>
+  </div>`;
+}
+function redrawSchool() {
+  const panel = dialog.open && dialog.querySelector(".settings .schoolPanel");
+  if (panel) renderSchoolPanel(panel);
+}
+async function changeSchoolSync(action, id) {
+  const choice = schoolChoice();
+  if (changingSchoolSync || calendarRequest) return;
+  if (choice?.action !== action || String(choice.generation) !== id) {
+    await refresh();
+    return toast(
+      schoolText(
+        "The connection changed. Check it again.",
+        "连接已变化，请重新核对。",
+      ),
+    );
+  }
+  changingSchoolSync = action;
+  redrawSchool();
+  let result;
+  try {
+    result = await api("quercus/saved-sync", {
+      action,
+      generation: choice.generation,
+      confirm: true,
+    });
+  } finally {
+    changingSchoolSync = "";
+    try {
+      await refresh();
+    } finally {
+      redrawSchool();
+    }
+  }
+  const next = schoolChoice();
+  if (result.status === "busy")
+    return toast(
+      schoolText(
+        "Sync in progress. Try again shortly.",
+        "正在同步，请稍后再试。",
+      ),
+    );
+  if (next?.generation !== choice.generation + 1) return;
+  if (
+    result.status === "synced" &&
+    !s.error &&
+    s.lastSync &&
+    next.action === "pause" &&
+    (!s.developer || s.developer.status === "Connected")
+  )
+    toast(
+      schoolText(
+        "Quercus synced. Automatic sync is on.",
+        "Quercus 同步成功，已开启自动同步。",
+      ),
+    );
+  else if (result.status === "paused")
+    toast(
+      schoolText(
+        "Sync paused. Your connection and tasks are saved.",
+        "已暂停同步，连接和任务均已保留。",
+      ),
+    );
+  else if (result.status === "waiting")
+    toast(
+      schoolText(
+        "Sync will resume when the school allows another check.",
+        "学校允许再次检查时会自动同步。",
+      ),
+    );
+  else if (s.error && !dialog.querySelector(".schoolPanel")) toast(s.error);
+}
+// Only a window opened by this tab is closed automatically. Another tab may
+// observe its progress, or choose Cancel explicitly.
+let calendarRequest, calendarOwner, calendarTimer;
+const calendarAPI = (body) => api("quercus/calendar-setup", body);
+function leaveCalendar() {
+  clearTimeout(calendarTimer);
+  dialog.querySelector("#feedForm")?.reset();
+  if (calendarRequest) calendarRequest.left = true;
+  if (calendarOwner) {
+    calendarAPI({ action: "close", id: calendarOwner }).catch(() => {});
+    calendarOwner = null;
+  }
+}
+window.addEventListener("pagehide", leaveCalendar);
+function watchCalendar() {
+  clearTimeout(calendarTimer);
+  const job = s.schoolSync?.setup;
+  if (!job?.active || job.id !== calendarOwner) calendarOwner = null;
+  if (!job?.active || !dialog.open || !dialog.querySelector(".schoolPanel"))
+    return;
+  calendarTimer = setTimeout(() => refresh(false).catch(watchCalendar), 1200);
+}
+async function calendarAction(action, id, url) {
+  if (calendarRequest || changingSchoolSync) return;
+  const choice = s.schoolSync;
+  if (
+    !choice ||
+    String(action === "close" ? choice.setup?.id : choice.generation) !== id
+  ) {
+    await refresh();
+    return toast(
+      schoolText(
+        "Check the current connection and try again.",
+        "连接已变化，请核对后重试。",
+      ),
+    );
+  }
+  const request = (calendarRequest = { action });
+  const consent = { generation: choice.generation, confirm: true };
+  redrawSchool();
+  try {
+    if (action === "start") {
+      const job = await calendarAPI({ action, ...consent });
+      if (job.active) {
+        if (request.left) await calendarAPI({ action: "close", id: job.id });
+        else calendarOwner = job.id;
+      }
+    } else if (action === "close") {
+      await calendarAPI({ action, id });
+      calendarOwner = null;
+    } else {
+      await api("feed", { url, ...consent });
+    }
+  } finally {
+    calendarRequest = null;
+    try {
+      await refresh();
+    } finally {
+      redrawSchool();
+    }
+  }
+}
+function calendarProgress(job) {
+  const t = schoolText;
+  const status = calendarRequest?.action || job?.status;
+  const message =
+    {
+      close: t("Closing the sign-in window…", "正在关闭登录窗口…"),
+      remove: t("Removing the calendar…", "正在移除日历…"),
+      checking: t("Checking your calendar…", "正在验证日历…"),
+      signin: t(
+        "Sign in to your school in the separate window. Keep Settings open. Your calendar will sync automatically.",
+        "请在独立窗口登录学校账号，保持设置打开。登录后将自动同步日历。",
+      ),
+    }[status] || t("Opening your school sign-in…", "正在打开学校登录页…");
+  return `<div class="savedSchool" role="status"><b class="row">${icon("sync")}${message}</b>
+    ${!calendarRequest && job?.active ? button("cancelCalendar", "", t("Cancel", "取消"), "outline", job.id) : ""}
+  </div>`;
+}
+function calendarOptions(choice) {
+  const t = schoolText;
+  const { assist, generation, setup } = choice;
+  const retry = choice.kind === "calendar";
+  const problem = {
+    unavailable: t(
+      "No compatible browser found. Use your usual browser below.",
+      "未找到兼容的浏览器。请用下面的入口在常用浏览器中连接。",
+    ),
+    manual: t(
+      "We couldn't find the calendar link. Paste it below.",
+      "未能自动找到日历链接，请在下方粘贴。",
+    ),
+    expired: t(
+      "Sign-in timed out. Try again or use the link below.",
+      "登录已超时，请重试或使用下方链接。",
+    ),
+    failed: t(
+      "Could not verify the calendar. Check your connection and try again.",
+      "无法验证日历，请检查网络后重试。",
+    ),
+    busy: t(
+      "Another sync is in progress. Try again shortly.",
+      "有同步正在进行，请稍后重试。",
+    ),
+    discarded: t(
+      "Your connection changed. Check Settings before trying again.",
+      "连接已变化，请核对设置后重试。",
+    ),
+    locked: t(
+      "Unlock your computer’s secure storage, then try again.",
+      "请解锁本机的安全存储后重试。",
+    ),
+    changed: t(
+      "This is a different calendar. Sign in to the original school account. Your saved tasks are safe.",
+      "日历不同，请使用原来的学校账号登录。已保存的任务仍会保留。",
+    ),
+    waiting: t(
+      "The school has requested a delay. Try again later.",
+      "学校要求等待，请稍后重试。",
+    ),
+  }[setup?.status];
+  const fallback = !assist || ["unavailable", "manual"].includes(setup?.status);
+  const manual = `<details class="calendarManual" ${fallback ? "open" : ""}>
+      <summary>${t("Use a calendar link", "使用日历链接")}</summary>
+      <ol><li>${link(s.canvasHost + "/calendar", t("Open your school calendar", "打开学校日历"))}</li>
+      <li>${t("Choose Calendar Feed and copy your private .ics link.", "点 Calendar Feed，复制私密的 .ics 链接。")}</li></ol>
+      <form id="feedForm" data-id="${generation}" autocomplete="off">
+        <label>${t("Paste your private link", "粘贴私密链接")}
+          <input name="url" type="password" maxlength="4096" required spellcheck="false" autocomplete="off" placeholder="${esc(s.canvasHost)}/…ics">
+        </label>
+        <button type="submit" class="${fallback ? "primary" : "outline"}">${t("Connect calendar", "连接日历")}</button>
+      </form>
+    </details>`;
+  return `<div class="savedSchool">
+    <b>${retry ? t("Reconnect your calendar", "重新连接日历") : t("Sync your school calendar", "同步学校日历")}</b>
+    <p id="calendarConsent">${fallback ? t("Nortivation saves your private link on this computer and syncs dated items automatically.", "Nortivation 会在本机保存私密日历链接，自动同步带日期的事项。") : t("After you sign in, Nortivation finds your private calendar link, saves it on this computer and syncs dated items automatically.", "你登录后，Nortivation 会自动获取私密日历链接，保存在本机，并同步带日期的事项。")} ${t("Submission status and announcements require school approval.", "提交状态和公告需学校授权。")}</p>
+    ${problem ? `<p role="status" class="syncProblem">${problem}</p>` : ""}
+    ${assist && !fallback ? `<button type="button" class="primary" data-act="setupCalendar" data-id="${generation}" aria-describedby="calendarConsent">${icon("calendar")}${t("Sign in &amp; sync calendar", "登录并同步日历")}</button>` : ""}
+    ${manual}
+  </div>`;
+}
+function schoolControls(choice, waiting, error) {
+  const t = schoolText;
+  if (calendarRequest || choice.setup?.active)
+    return calendarProgress(choice.setup);
+  if (choice.kind === "none") {
+    if (!s.canCanvas) return calendarOptions(choice);
+    return `<div class="savedSchool">
+      <b>${t("Connect your school account", "连接学校账号")}</b>
+      <p>${t("Sign in at your school to sync courses, assignments and submission status automatically.", "登录学校账号后，将自动同步课程、作业和提交状态。")}</p>
+      ${button("connect", "", t("Sign in with your school", "使用学校账号登录"), "primary", "canvas")}
+    </div>
+    <details class="calendarAlternative" ${choice.setup ? "open" : ""}><summary>${t("Sync calendar only", "仅同步日历")}</summary>${calendarOptions(choice)}</details>`;
+  }
+  const repair =
+    choice.kind === "calendar" &&
+    choice.action === "pause" &&
+    error &&
+    !s.schoolFailure?.transient &&
+    !s.syncing &&
+    !waiting;
+  return (
+    savedSchoolControls(choice, waiting, error) +
+    (repair ? calendarOptions(choice) : "")
+  );
+}
+function standardSchoolStatus(choice, waiting, retryAfter) {
+  const t = schoolText;
+  const blocked = choice.action === "resume";
+  const calendar = choice.kind === "calendar";
+  const connected = choice.kind !== "none";
+  const setup = calendarRequest || choice.setup?.active;
+  const error = blocked || changingSchoolSync ? "" : s.error;
+  const status =
+    (changingSchoolSync === "pause" && "Pausing…") ||
+    (changingSchoolSync === "resume" && "Syncing…") ||
+    (setup && "Connecting…") ||
+    (blocked && "Paused") ||
+    (s.syncing && "Syncing…") ||
+    s.schoolFailure?.label ||
+    (waiting && "Waiting to retry") ||
+    (error && "Sync issue") ||
+    (!connected && "Not connected") ||
+    (!s.lastSync && "Checking…") ||
+    (calendar ? "Calendar feed active" : "Connected");
+  const rows = Object.values(s.tasks).filter(
+    (task) => task.source === (calendar ? "Feed" : "Canvas"),
+  );
+  const remove = calendar
+    ? s.customFeed
+      ? button(
+          "removeFeed",
+          "",
+          t("Remove calendar", "移除日历"),
+          "outline",
+          String(choice.generation),
+        )
+      : ""
+    : button(
+        "disconnect",
+        "",
+        t("Disconnect", "断开连接"),
+        "outline",
+        "canvas",
+      );
+  const activity =
+    connected && !blocked && !error && !waiting && !setup && s.lastSync
+      ? t(`Checks every ${s.poll}s while open`, `运行时每 ${s.poll} 秒检查一次`)
+      : "";
+  return `<section class="schoolPanel" data-generation="${choice.generation}">
+   <div class="row wrap between"><b>Quercus / Canvas</b><span role="status" class="connectionState ${error || blocked ? "attention" : ""}">${esc(status)}</span></div>
+   <p>${esc(s.canvasHost)}${activity ? " · " + esc(activity) : ""}</p>
+   ${schoolControls(choice, waiting, error)}
+   ${
+     connected && s.lastSync
+       ? `<div class="syncCounts">
+      ${calendar ? "" : `<span><b>${s.syncedCourses}</b> ${t("Courses", "门课程")}</span>`}
+      <span><b>${rows.length}</b> ${calendar ? t("Calendar items", "条日历事项") : t("Assignments", "项作业")}</span>
+      <span><b>${rows.filter((row) => !row.done).length}</b> ${t("Open", "项未完成")}</span>
+    </div><p>${t("Last successful sync", "上次成功同步")} · ${local(s.lastSync).replace("T", " ")}</p>`
+       : ""
+   }
+   ${waiting ? `<p>${t("Retry after", "下次可重试时间")} ${local(retryAfter).replace("T", " ")} · ${esc(s.zone)}</p>` : ""}
+   ${
+     !setup && connected
+       ? `<details class="schoolManage">
+     <summary>${t("Manage connection", "管理连接")} · v${esc(s.software?.current)}</summary>
+     ${calendar ? `<p>${t("Calendar sync includes dated items only. Submission status and course announcements need school approval.", "日历只同步有日期的事项。提交状态和课程公告需要学校授权。")}</p>` : ""}
+     ${calendar && s.canCanvas && !blocked && !waiting ? button("connect", "", t("Sign in with your school", "使用学校账号登录"), "outline", "canvas") : ""}
+     ${remove ? `<p>${t("Pausing keeps saved tasks. Disconnecting removes the synced items.", "暂停会保留任务。断开连接会移除已同步的事项。")}</p>${remove}` : ""}
+   </details>`
+       : ""
+   }
+   ${choice.kind === "oauth" ? markerSettings() : ""}
+  </section>`;
 }
 function schoolStatus() {
   const d = s.developer;
+  const choice = d?.macSync;
+  const managed = ["resume", "pause"].includes(choice?.action);
   const rows = Object.values(s.tasks).filter((t) => t.source === "Canvas");
   const blocked = schoolBlocked(d);
   const failure = s.schoolFailure;
   const desktop = s.launch ? s.launch === "desktop" : s.software?.desktop;
   const retryAfter = s.schoolRetryAfter || failure?.retryAfter;
   const waiting = retryAfter > Date.now() / 1000;
+  if (!d && s.schoolSync)
+    return standardSchoolStatus(s.schoolSync, waiting, retryAfter);
   const status =
+    (changingSchoolSync === "resume" && "Syncing…") ||
+    (changingSchoolSync === "pause" && "Pausing…") ||
     (s.syncing && "Syncing…") ||
-    (!blocked && waiting && !failure && "Waiting to retry") ||
+    (!blocked &&
+      waiting &&
+      (!failure || d?.status === "Rechecking") &&
+      "Waiting to retry") ||
     (!blocked && d?.status !== "Rechecking" && failure?.label) ||
     (s.error && d?.status === "Connected" && "Sync issue") ||
     d?.status ||
@@ -1522,35 +1922,98 @@ function schoolStatus() {
   const startup = desktop
     ? "Choose Quit in the desktop window. Check ~/.nortivation/.env and reopen the app."
     : "Stop the server with Control+C or stop its login job. Check the project .env and restart.";
-  const hint = {
-    Paused:
-      "Personal testing is off or the school has changed. Only the author testing their own Quercus account should set NORTIVATION_QUERCUS_DEV=1. Leave your saved connection in place.",
-    Rechecking: "Waiting for a fresh sync. Saved tasks are still available.",
-    "Session ended": "The temporary session ended. Connect again to resume.",
-    Rejected: "Quercus rejected this credential (HTTP 401). Check your access.",
-    Expired: "Your recorded expiry has passed.",
-  }[d?.status];
+  const reason = {
+    disabled: schoolText(
+      "Personal testing is explicitly off. Check your Mac startup settings before resuming.",
+      "Mac 启动设置中已明确关闭个人测试。请先检查设置。",
+    ),
+    unsafe: schoolText(
+      "Your Mac settings or planner file could not be verified. Check file permissions.",
+      "无法确认本机配置或数据文件的安全性，请检查文件权限。",
+    ),
+    restart: schoolText(
+      "Your settings changed. Quit the app and open it again.",
+      "本机配置已变化，请完全退出再打开应用。",
+    ),
+    school: schoolText(
+      "This saved account belongs to a different school or server. Check your Quercus address.",
+      "学校或服务器与保存的连接不匹配，请核对 Quercus 地址。",
+    ),
+  }[choice?.action];
+  const hint =
+    managed && d.status === "Paused"
+      ? ""
+      : reason ||
+        {
+          Paused:
+            "Personal testing is off or the school has changed. Only the author testing their own Quercus account should set NORTIVATION_QUERCUS_DEV=1. Leave your saved connection in place.",
+          Rechecking:
+            "Waiting for a fresh sync. Saved tasks are still available.",
+          "Keychain unavailable": schoolText(
+            "Unlock your Mac Keychain, then choose Sync now. Allow Nortivation access if asked. If the saved entry is gone, renew the original connection.",
+            "请解锁 Mac 钥匙串，再点「立即同步」。如有提示，请允许访问。若已删除钥匙串中的记录，需要重新连接。",
+          ),
+          "Account mismatch": schoolText(
+            "The Keychain account has changed. Restore the original account before retrying.",
+            "钥匙串中的账号已更换。请恢复原账号后再试，已保存的任务会保留。",
+          ),
+          "Session ended":
+            "The temporary session ended. Connect again to resume.",
+          Rejected:
+            "Quercus rejected this credential (HTTP 401). Check your access.",
+          Expired: "Your recorded expiry has passed.",
+        }[d?.status];
   const replacement =
     d?.status === "Rejected" || d?.status === "Expired"
       ? d.enabled
         ? " Replace your credential to resume."
         : " Use the original test setup to renew personal access."
       : "";
-  return `<section class="schoolPanel">
- <div class="row wrap between"><b>Quercus / Canvas</b><span class="connectionState ${s.error || hint ? "attention" : ""}">${esc(status)}</span></div>
- <p>${esc(s.canvasHost)} · ${blocked ? "Sync stopped · saved tasks kept" : `Normally checks every ${s.poll}s`}</p>
+  const error =
+    managed && (d.status === "Paused" || changingSchoolSync)
+      ? ""
+      : hint || s.error;
+  const activity =
+    changingSchoolSync === "resume" || s.syncing
+      ? schoolText("Syncing…", "同步中…")
+      : blocked
+        ? schoolText(
+            "Sync stopped · saved tasks kept",
+            "同步已暂停，任务已保留",
+          )
+        : managed && (error || waiting)
+          ? schoolText("Saved tasks kept", "任务已保留")
+          : schoolText(
+              `Normally checks every ${s.poll}s`,
+              `通常每 ${s.poll} 秒检查一次`,
+            );
+  const disconnect = button(
+    "disconnect",
+    "",
+    "Disconnect",
+    "outline",
+    "canvas",
+  );
+  return `<section class="schoolPanel" data-generation="${choice?.generation ?? ""}">
+ <div class="row wrap between"><b>Quercus / Canvas</b><span role="status" class="connectionState ${error || blocked ? "attention" : ""}">${esc(status)}</span></div>
+ <p>${esc(s.canvasHost)} · ${esc(activity)}</p>
+ ${managed ? savedSchoolControls(choice, waiting, error) : ""}
  ${s.canvas ? `<div class="syncCounts"><span><b>${s.syncedCourses}</b> Courses</span><span><b>${rows.length}</b> Assignments</span><span><b>${rows.filter((t) => !t.done).length}</b> Open</span></div>` : ""}
  ${s.lastSync ? `<p>Last successful sync · ${local(s.lastSync).replace("T", " ")}</p>` : ""}
  ${expiry ? `<p>Access expiry · ${expiry} (${esc(s.zone)})<br>${d.remember ? "Mac Keychain" : "Temporary session"} · Reminders at 72h and 24h.</p>` : ""}
- ${hint || s.error ? `<p class="syncProblem">${esc((hint || s.error) + replacement)}</p>` : ""}
- <div class="row wrap">
+ ${error && !managed ? `<p role="status" class="syncProblem">${esc(error + replacement)}</p>` : ""}
+ ${
+   managed
+     ? ""
+     : `<div class="row wrap">
  ${action ? button("testQuercus", "", d.status ? "Replace token" : "Connect test account", "primary") : ""}
  ${(s.canvas || s.feed) && !blocked && !waiting && !s.syncing ? button("sync", "sync", "Sync now", "outline") : ""}
- ${s.canvas ? button("disconnect", "", "Disconnect", "outline", "canvas") : s.canCanvas ? button("connect", "", "Connect Quercus / Canvas", "primary", "canvas") : ""}
- </div>
+ ${s.canvas ? disconnect : s.canCanvas ? button("connect", "", "Connect Quercus / Canvas", "primary", "canvas") : ""}
+ </div>`
+ }
  ${action ? "<p>Developer testing only · Your own Quercus account.</p>" : !s.canvas && !s.canCanvas ? "<p>Use the private calendar feed below. Full API access needs a school-approved OAuth key.</p>" : ""}
  ${waiting ? `<p>Retry after ${local(retryAfter).replace("T", " ")} · ${esc(s.zone)}</p>` : ""}
- <details ${blocked ? "open" : ""}><summary>Running the ${desktop ? "desktop app" : "source version"} · v${esc(s.software?.current)}</summary><p>${startup} Refreshing the page cannot reload settings. Port 8765 can only serve one copy.</p></details>
+ <details ${blocked && !managed ? "open" : ""}><summary>Running the ${desktop ? "desktop app" : "source version"} · v${esc(s.software?.current)}</summary>${managed ? `<p>${schoolText("Pausing keeps your tasks. Disconnecting removes synced Canvas tasks and the saved connection.", "暂停会保留任务，断开连接会移除已同步的 Canvas 任务和已保存的连接。")}</p>${disconnect}` : `<p>${startup} Refreshing the page cannot reload settings. Port 8765 can only serve one copy.</p>`}</details>
  ${d?.restored ? "<p>Using your Mac’s saved test connection. New credentials require the original developer setup.</p>" : ""}
  ${markerSettings()}</section>`;
 }
@@ -1593,6 +2056,15 @@ async function testSchool(f, fields) {
 }
 function schoolWarning() {
   const d = s.developer;
+  if (!d && s.schoolSync && (s.error || schoolBlocked(d))) {
+    const issue = schoolBlocked(d)
+      ? schoolText(
+          "Quercus sync paused. Saved tasks kept.",
+          "Quercus 已暂停同步，任务已保留。",
+        )
+      : esc(s.error);
+    return `<div class="error row wrap between"><span>${issue}</span>${button("settings", "settings", schoolText("Review connection", "查看连接"), "outline", "quercus")}</div>`;
+  }
   if (!d?.status || d.status === "Rechecking") return "";
   const remaining = d.expires - Date.now() / 1000;
   if (d.status === "Connected" && remaining > 72 * 3600) return "";
@@ -1600,10 +2072,14 @@ function schoolWarning() {
     d.status === "Connected"
       ? `Quercus access expires ${local(d.expires).replace("T", " ")} · ${esc(s.zone)}`
       : `Quercus · ${esc(d.status)}. Saved tasks kept.`;
-  return `<div class="error row wrap between"><span>${msg}</span>${button("settings", "settings", "Review connection", "outline")}</div>`;
+  return `<div class="error row wrap between"><span>${msg}</span>${button("settings", "settings", schoolText("Review connection", "查看连接"), "outline", "quercus")}</div>`;
 }
 
-function settings() {
+function settings(showSchool = false) {
+  const first =
+    showSchool === true ||
+    (!s.developer && s.schoolSync) ||
+    s.developer?.macSync?.action === "resume";
   const zones = [
     "St_Johns",
     "Halifax",
@@ -1631,16 +2107,17 @@ function settings() {
   ].map((x) => "America/" + x);
   modal(
     "Settings",
-    `<div class="settings"><label>Campus time zone<select id="zone">${zones.map((z) => `<option ${z === s.zone ? "selected" : ""}>${z}</option>`).join("")}</select></label>
+    `<div class="settings">${first ? schoolStatus() : ""}<label>Campus time zone<select id="zone">${zones.map((z) => `<option ${z === s.zone ? "selected" : ""}>${z}</option>`).join("")}</select></label>
  ${assistant.updateSummary(s.software)}
  ${reminderSettings()}
- ${schoolStatus()}
+ ${first ? "" : schoolStatus()}
  ${mail.card()}
- ${!s.canvas ? `<section><b>Private calendar feed</b><p>In Quercus, open Calendar → Calendar Feed. Paste your private .ics link below. Dated items only. Keep this link secret.</p>${s.customFeed ? button("removeFeed", "", "Remove feed", "outline") : `<form id="feedForm"><input type="password" name="url" required maxlength="4096" aria-label="Calendar link" autocomplete="off" placeholder="${esc(s.canvasHost)}/…ics"><button class="outline">Connect calendar feed</button></form>`}</section>` : ""}
+ ${!s.canvas && s.developer && s.schoolSync ? `<section>${s.customFeed ? button("removeFeed", "", "Remove feed", "outline", String(s.schoolSync.generation)) : calendarOptions({ ...s.schoolSync, assist: false })}</section>` : ""}
  ${coach.status()}
  <section><b>Share Nortivation</b><p>Send a friend the public app. Their download starts with an empty planner. Your data stays on this computer.</p><div class="row wrap">${button("share", "", "Copy download link", "outline")}${link(downloadURL, "Mac &amp; Windows downloads")}${link("https://github.com/Daniel-Chen-The-Creator/Nortivation/archive/refs/heads/main.zip", "Source ZIP")}</div></section>
  <section><b>Timetable & data</b><p>Local storage · one active term. Save a calendar snapshot before replacing your timetable.</p><div class="row wrap">${button("edit", "edit", "Edit classes", "outline")}${button("import", "upload", "Import", "outline")}${button("ics", "download", "Export .ics", "outline")}</div></section></div>`,
   );
+  watchCalendar();
 }
 function uploadArea(id) {
   return `<label class="drop" for="${id}"><span class="uploadIcon">${icon("upload")}</span><div><strong>Upload your timetable PDF</strong><span>Drop an ACORN PDF here or click to browse. Review classes before saving.</span></div><b>Choose file</b><input type="file" accept=".pdf,.csv" id="${id}" aria-label="Choose timetable PDF or CSV"></label>`;
@@ -2025,7 +2502,11 @@ async function act(b) {
     return;
   }
   if (a === "close") return dialog.close();
-  if (a === "settings") return settings();
+  if (a === "settings") return settings(id === "quercus");
+  if (a === "resumeQuercus") return changeSchoolSync("resume", id);
+  if (a === "pauseQuercus") return changeSchoolSync("pause", id);
+  if (a === "setupCalendar") return calendarAction("start", id);
+  if (a === "cancelCalendar") return calendarAction("close", id);
   if (a === "testQuercus") return developerForm();
   if (a === "alerts") return alerts();
   if (a === "read") {
@@ -2285,24 +2766,42 @@ async function act(b) {
   if (a === "removeFeed") {
     if (
       !confirm(
-        "Remove this private feed and its synced tasks? If configured, the .env feed will resume.",
+        schoolText(
+          "Remove this calendar and its synced tasks? A separately configured calendar may resume. To keep your tasks, choose Pause sync instead.",
+          "确定移除日历和已同步的任务吗？单独配置的日历可能恢复同步。想保留任务请使用「暂停同步」。",
+        ),
       )
     )
       return;
-    await api("feed", { url: "" });
-    await refresh();
-    return settings();
+    return calendarAction("remove", id, "");
   }
   if (a === "connect" && id === "gmail") return startGoogle(id);
   if (a === "connect") {
-    location.href = (await api("connect/" + id, {})).url;
+    if (
+      id === "canvas" &&
+      !s.canvas &&
+      s.feed &&
+      !confirm(
+        schoolText(
+          "After a successful school sign-in and sync, replace the calendar checklist with Canvas assignments? Your personal tasks will stay.",
+          "学校登录并同步成功后，是否用 Canvas 作业替换日历订阅事项？个人任务会保留。",
+        ),
+      )
+    )
+      return;
+    const { url } = await api("connect/" + id, {});
+    if (id === "canvas") sessionStorage.schoolSignIn = "1";
+    location.href = url;
     return;
   }
   if (a === "disconnect") {
     if (
       !confirm(
         id === "canvas"
-          ? "Remove synced tasks and disconnect Canvas? A configured calendar feed will resume."
+          ? schoolText(
+              "Remove synced tasks and disconnect Canvas? A configured calendar feed will resume.",
+              "确定移除已同步的任务并断开 Canvas 连接吗？已配置的日历订阅会恢复同步。",
+            )
           : id === "apple"
             ? "Stop future Apple Mail reminders?"
             : "Stop Gmail alerts and forget the local token?",
@@ -2493,10 +2992,16 @@ document.addEventListener("submit", async (e) => {
       return toast("Added to your week and Focus timer.");
     }
     if (f.id === "feedForm") {
-      await api("feed", { url: fields.url });
-      dialog.close();
-      await refresh();
-      toast("Feed saved. Checking for calendar items…");
+      const url = fields.url.trim();
+      f.reset();
+      if (!url)
+        return toast(
+          schoolText(
+            "Paste your private calendar link.",
+            "请粘贴私密日历链接。",
+          ),
+        );
+      await calendarAction("checking", f.dataset.id, url);
       return;
     }
     if (f.id === "termForm") {
@@ -2567,6 +3072,7 @@ document.addEventListener("submit", async (e) => {
 dialog.addEventListener("close", () => {
   // The browser queues close events. A sign-in can already have reopened Settings.
   if (dialog.open) return;
+  leaveCalendar();
   if ($("#quercusTest")) $("#quercusTest").reset();
   mail.cleanup();
   document.body.append($("#toast"));
@@ -2596,6 +3102,19 @@ refresh()
             ? "Signed in without plan access. Check your ChatGPT permissions."
             : "Authorization did not finish. You can still study offline.",
         );
+      }
+      if (sessionStorage.schoolSignIn) {
+        delete sessionStorage.schoolSignIn;
+        history.replaceState(null, "", "/");
+        settings(true);
+        if (!connected || !s.canvas)
+          toast(
+            schoolText(
+              "Sign-in did not finish. Please try again.",
+              "登录未完成，请重试。",
+            ),
+          );
+        return;
       }
       if (purpose === "gmail") settings();
       if (purpose === "google" && !connected) account();

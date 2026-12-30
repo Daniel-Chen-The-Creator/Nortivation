@@ -837,7 +837,7 @@ def scan(force=False, stop=None):
         return
     try:
         with db() as s:
-            if not enabled(s):
+            if not enabled(s) or conn.school_paused(s):
                 return
             courses = timetable_courses(s)
             auth = s["auth"]["canvas"]
@@ -882,6 +882,12 @@ def scan(force=False, stop=None):
                         continue
                     error = ""
                     retry = 0
+                    with db() as current:
+                        if (
+                            conn.school_paused(current)
+                            or current.get("schoolGeneration", 0) != school_generation
+                        ):
+                            return
                     try:
                         items, clipped = read_source(
                             client, key, course, source, term, zone, today

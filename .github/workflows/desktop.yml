@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  VERSION: '0.16.0'
+  VERSION: '0.16.1'
   PYTHONUTF8: '1'
 
 jobs:
@@ -123,26 +123,24 @@ jobs:
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          ## Outlook → OneDrive · Quick setup
+          Settings → Quercus / Canvas → Resume sync · 恢复同步
 
-          - In Settings → Outlook · Course mail → Quick setup, choose a private synced school OneDrive folder and which new mail to save. No additional scripts or app registration.
-          - Sign in to your school account in a separate Edge or Chrome window. The helper prepares and attaches the flow package on recognized Power Automate import pages. You choose the Outlook and OneDrive connections and confirm Import. Other options includes manual setup.
-          - Keep an existing flow. School policies apply. New Inbox mail marked as having no attachments is saved in full. Stop cloud exports in Power Automate.
+          - Paused? Open Settings → Quercus / Canvas → Resume sync · 恢复同步. On a Mac with a saved personal test connection, allow Keychain access if asked. Check that Last successful sync advances. Pause keeps saved tasks and your choice survives app updates.
+          - First time? Choose Sign in & sync calendar and sign in to your school in the separate Chrome or Edge window. Nortivation reads the private Quercus Calendar Feed link and keeps it on this computer. If unavailable, choose Use a calendar link and paste it from Calendar → Calendar Feed. No plugin or script.
+          - Calendar sync includes dated items. Full assignments and submission status require school-approved Canvas access. Expired or revoked access still requires renewal.
 
-          ## 中文快速设置
+          一键恢复 Quercus
 
-          - 打开 Settings → Outlook · Course mail → 快速设置，选择学校 OneDrive 中未共享的同步文件夹和邮件范围。
-          - 在独立的 Edge 或 Chrome 窗口登录。助手识别到微软导入页后自动选择流程包。首次连接请选同一学校账号，最后由你点 Import。已有流程不用重装。
-          - 仅保存 Outlook 标记为无附件的收件箱新邮件原件。请遵守学校规定。要停止云端保存，请在 Power Automate 中关闭流程。
+          - 已有连接显示 Paused 时，在 Settings → Quercus / Canvas 点 恢复同步。如 Mac 询问，请允许访问钥匙串。上次成功同步时间更新后即已恢复。暂停会保留任务，更新应用会记住选择。
+          - 首次使用点 登录并同步日历，在独立窗口登录学校账号。若无法自动连接，可点 使用日历链接，粘贴学校 Calendar → Calendar Feed 中的私人链接。请勿分享链接。
+          - 日历同步包含带日期的事项。完整作业和提交状态需要学校批准的授权。已有 Outlook 设置可以继续使用。
 
-          [Setup guide · 使用指南](https://github.com/Daniel-Chen-The-Creator/Nortivation/blob/v0.16.0/integrations/power-automate/README.md)
-
-          ## Update or install
+          Update or install
 
           Desktop v0.11.0 and later check for updates automatically. Save your work, pause the timer and use Settings → Desktop updates to install and restart. Python is included.
 
-          - **Mac** — open the Apple Silicon (M series) or Intel DMG and drag Nortivation into Applications.
-          - **Windows x64** — run the Setup EXE, then open Nortivation from Start.
+          - Mac — open the Apple Silicon (M series) or Intel DMG and drag Nortivation into Applications.
+          - Windows x64 — run the Setup EXE, then open Nortivation from Start.
 
           Quit any previous local server first. These builds have no Apple Developer ID notarization or Windows publisher certificate. The OS may warn or block launch. Verify the source and SHA256SUMS.txt before installing.
           NOTES
