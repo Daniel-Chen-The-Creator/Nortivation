@@ -4,6 +4,8 @@
 
 这是一个单人、本地部署的大学学习网站。界面采用英文，默认多伦多时区。桌面安装包已内置 Python 和运行依赖。课程、手动任务、周历和专注计时器都可以离线用。
 
+**v0.17.1 测试分支** · 在 **Today → Focus timer** 点 **History** 旁边的小窗图标即可使用。点 **Pause** 暂停，点 **Finish** 保存并结束。关小窗会继续计时。[图文说明](docs/floating-timer.md#中文快速上手) · [Linux 测试包](docs/linux.md) · [更新记录](CHANGELOG.md)。下方下载链接仍指向已公开的正式版。
+
 ## 推荐使用桌面安装包
 
 只需从 [Releases](https://github.com/Daniel-Chen-The-Creator/Nortivation/releases/latest) 下载与你的电脑匹配的一个文件。安装后无需另外安装 Python、VS Code 或 Git。

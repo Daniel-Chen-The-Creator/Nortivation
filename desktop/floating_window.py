@@ -142,6 +142,9 @@ class FloatingTimer:
                 cv.bind(event, fn)
             win.bind("<Escape>", lambda _: self.close())
             win.bind("<Key>", self.keyboard)
+            # Aqua clears WM_TOPMOST when it maps an independent borderless
+            # window. Restore the preference after mapping, including remaps.
+            win.bind("<Map>", self.mapped)
             self.layout = self.size = None
             self.position = (
                 load_position(self.position_file)
@@ -153,6 +156,10 @@ class FloatingTimer:
             self.place()  # The previous monitor may have been disconnected.
         self.window.deiconify()
         self.window.lift()
+
+    def mapped(self, event):
+        if event.widget is self.window:
+            self.window.attributes("-topmost", self.snapshot["prefs"]["alwaysOnTop"])
 
     def close(self):
         if self.window:
@@ -344,7 +351,7 @@ class FloatingTimer:
         )
         if layout == self.layout:
             return
-        if self.layout is None or top != self.layout[1]:
+        if self.layout is not None and top != self.layout[1]:
             self.window.attributes("-topmost", top)
         self.layout, self.digits = layout, digits
         self.buttons.clear()

@@ -95,6 +95,11 @@ def check(root, home):
             managed = False
     if managed:
         pump(lambda: bool(first.attributes("-topmost")))
+        # A remap must restore the preference even if the WM cleared the flag.
+        first.withdraw()
+        first.attributes("-topmost", False)
+        request()
+        pump(lambda: bool(first.attributes("-topmost")))
         root.iconify()
         pump(lambda: root.state() == "iconic")
         assert first.winfo_viewable()
@@ -102,7 +107,8 @@ def check(root, home):
     else:
         print("SKIP compositor assertions: no window manager detected")
     click("return")
-    assert opened and root.state() == "normal"
+    assert opened
+    pump(lambda: root.state() == "normal")
     x, y = timer.position
     timer.canvas.event_generate("<ButtonPress-1>", x=51, y=74)
     timer.canvas.event_generate("<B1-Motion>", x=11, y=114, rootx=x + 11, rooty=y + 114)
@@ -201,6 +207,25 @@ def main():
         return
     try:
         check(root, home)
+    except Exception:
+        try:
+            print(
+                "Tk diagnostic:",
+                root.tk.call("package", "provide", "Tk"),
+                root.tk.call("tk", "windowingsystem"),
+                flush=True,
+            )
+            for window in [root, *root.winfo_children()]:
+                if isinstance(window, (tk.Tk, tk.Toplevel)):
+                    print(
+                        f"{window}: state={window.state()} mapped={window.winfo_ismapped()} "
+                        f"visible={window.winfo_viewable()} geometry={window.winfo_geometry()} "
+                        f"override={window.overrideredirect()} topmost={window.attributes('-topmost')}",
+                        flush=True,
+                    )
+        except tk.TclError as error:
+            print(f"Tk diagnostic unavailable: {error}", flush=True)
+        raise
     finally:
         root.destroy()
 
