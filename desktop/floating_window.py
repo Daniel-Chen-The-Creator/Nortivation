@@ -69,6 +69,7 @@ class FloatingTimer:
 
     def __init__(self, root, backend, home, on_return):
         self.root = root
+        self.aqua = root.tk.call("tk", "windowingsystem") == "aqua"
         self.backend = backend
         self.position_file = home / "focus-position.json"
         self.on_return = on_return
@@ -118,15 +119,21 @@ class FloatingTimer:
             self.open()
         if self.window:
             self.render()
+            # A native lift or remap can finish after Tk's Map event on Aqua.
+            # Reconcile the flag in the existing UI loop, without raising the
+            # window or stealing keyboard focus on each tick.
+            if self.aqua and self.window.winfo_viewable():
+                if bool(self.window.attributes("-topmost")) != prefs["alwaysOnTop"]:
+                    self.window.attributes("-topmost", prefs["alwaysOnTop"])
 
     def open(self):
         if not self.window:
             self.window = win = tk.Toplevel(self.root)
             win.withdraw()
+            base = prepare(win)
             win.title("Nortivation · Focus Timer")
             win.resizable(False, False)
             win.protocol("WM_DELETE_WINDOW", self.close)
-            base = prepare(win)
             win.configure(bg=base)
             self.canvas = cv = tk.Canvas(
                 win, bg=base, highlightthickness=0, borderwidth=0, takefocus=True

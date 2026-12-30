@@ -97,6 +97,16 @@ def prepare(window):
     system = window.tk.call("tk", "windowingsystem")
     if system == "x11":
         window.attributes("-type", "splash")
+    elif system == "aqua":
+        # Aqua clears a standalone override-redirect window's topmost flag
+        # on each native map. A plain NSWindow is borderless without being
+        # transient to (and hidden with) the controller.
+        try:
+            window.tk.call(
+                "::tk::unsupported::MacWindowStyle", "style", window, "plain"
+            )
+        except TclError:
+            window.overrideredirect(True)
     else:
         window.overrideredirect(True)
     try:
